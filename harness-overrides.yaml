@@ -1,0 +1,18 @@
+# The code repo owns its coding conventions (D13). JS only: no dotnet commands.
+commands:
+  lint:
+    - npx eslint .
+    - npx prettier --check .
+  tests:
+    - npm test
+  format_on_edit:
+    ".js": npx prettier --write {file}
+
+instructions:
+  coding:
+    - javascript
+  testing:
+    bdd:
+      javascript: cucumber-js
+  security:
+    level: L1
