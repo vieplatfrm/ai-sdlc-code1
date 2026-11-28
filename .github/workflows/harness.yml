@@ -28,11 +28,11 @@ jobs:
     if: >-
       github.event_name == 'push' ||
       (github.event_name == 'pull_request' && github.event.action != 'closed')
-    uses: vieplatfrm/ai-sdlc-harness/.github/workflows/validate.yml@v1.2.0
+    uses: vieplatfrm/ai-sdlc-harness/.github/workflows/validate.yml@v1.3.1
     with:
       kind: code
       harness_repo: vieplatfrm/ai-sdlc-harness
-      harness_ref: v1.2.0
+      harness_ref: v1.3.1
       setup_command: npm ci
     secrets: inherit
 
@@ -45,7 +45,7 @@ jobs:
     steps:
       - name: App token (specs repo)
         id: app
-        uses: actions/create-github-app-token@v1
+        uses: actions/create-github-app-token@v3
         with:
           app-id: ${{ secrets.HARNESS_APP_ID }}
           private-key: ${{ secrets.HARNESS_APP_PRIVATE_KEY }}
@@ -76,7 +76,7 @@ jobs:
     steps:
       - name: App token (specs repo)
         id: app
-        uses: actions/create-github-app-token@v1
+        uses: actions/create-github-app-token@v3
         with:
           app-id: ${{ secrets.HARNESS_APP_ID }}
           private-key: ${{ secrets.HARNESS_APP_PRIVATE_KEY }}
