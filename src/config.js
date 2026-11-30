@@ -1,0 +1,41 @@
+// App settings from environment variables. Checked once at start (ADR-02, ADR-04).
+
+const MAX_DATA_AGE_S = 300; // REQ-17: shown data is 5 minutes old or less.
+
+class ConfigError extends Error {
+  constructor(message) {
+    super(message);
+    this.name = "ConfigError";
+  }
+}
+
+function wholeNumber(env, name, fallback, min, max) {
+  const raw = env[name];
+  if (raw === undefined) return fallback;
+  const text = String(raw).trim();
+  const value = Number(text);
+  if (!/^-?\d+$/.test(text) || value < min || value > max) {
+    throw new ConfigError(
+      `${name} must be a whole number from ${min} to ${max}, got "${raw}"`,
+    );
+  }
+  return value;
+}
+
+function loadConfig(env = process.env) {
+  const pageSize = wholeNumber(env, "PAGE_SIZE", 20, 1, 20);
+  const cacheTtlS = wholeNumber(env, "CACHE_TTL_S", 60, 1, MAX_DATA_AGE_S);
+  const httpMaxAgeS = wholeNumber(env, "HTTP_MAX_AGE_S", 60, 0, MAX_DATA_AGE_S);
+  if (cacheTtlS + httpMaxAgeS > MAX_DATA_AGE_S) {
+    throw new ConfigError(
+      `CACHE_TTL_S + HTTP_MAX_AGE_S must be ${MAX_DATA_AGE_S} or less, got ${cacheTtlS + httpMaxAgeS}`,
+    );
+  }
+  const dbPath = env.DB_PATH === undefined ? "catalog.db" : env.DB_PATH.trim();
+  if (dbPath === "") {
+    throw new ConfigError("DB_PATH must not be empty");
+  }
+  return Object.freeze({ pageSize, cacheTtlS, httpMaxAgeS, dbPath });
+}
+
+module.exports = { loadConfig, ConfigError, MAX_DATA_AGE_S };
