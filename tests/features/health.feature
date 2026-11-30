@@ -5,3 +5,4 @@ Feature: Health check
     When I send GET to "/health"
     Then the response status is 200
     And the response body has "status" equal to "ok"
+    And the response header "content-type" contains "charset=utf-8"
