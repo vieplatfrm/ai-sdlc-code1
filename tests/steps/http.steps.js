@@ -44,10 +44,7 @@ Then("the response body does not contain {string}", function (text) {
   assert.ok(!this.response.text.includes(text), this.response.text);
 });
 
-Then(
-  "the response header {string} contains {string}",
-  function (name, text) {
-    const value = this.response.headers[name.toLowerCase()] || "";
-    assert.ok(value.includes(text), `${name}: ${value}`);
-  },
-);
+Then("the response header {string} contains {string}", function (name, text) {
+  const value = this.response.headers[name.toLowerCase()] || "";
+  assert.ok(value.includes(text), `${name}: ${value}`);
+});
