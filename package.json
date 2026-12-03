@@ -15,6 +15,7 @@
     "coverage": "c8 --check-coverage --lines 80 --include \"src/catalog/**\" --reporter=text npm test"
   },
   "dependencies": {
+    "better-sqlite3": "^13.2.0",
     "express": "^4.22.3"
   },
   "devDependencies": {
