@@ -1,5 +1,7 @@
 const { createApp } = require("./app");
 const { loadConfig, ConfigError } = require("./config");
+const { openDatabase } = require("./db/open");
+const { createCatalogRepository } = require("./catalog/repository");
 
 function start() {
   let config;
@@ -13,8 +15,9 @@ function start() {
   }
 
   const port = Number(process.env.PORT) || 3000;
-  createApp({ config }).listen(port, () => {
-    console.log(`ShopLite listening on port ${port}`);
+  const repository = createCatalogRepository(openDatabase(config.dbPath));
+  const server = createApp({ config, repository }).listen(port, () => {
+    console.log(`ShopLite listening on port ${server.address().port}`);
   });
 }
 
