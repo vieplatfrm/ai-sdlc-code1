@@ -1,0 +1,13 @@
+{
+  "products": [
+    {
+      "name": "Blue mug",
+      "priceMinor": 950,
+      "imagePath": "/static/blue-mug.png",
+      "categories": ["Kitchen", "Gifts"]
+    },
+    { "name": "Pan", "priceMinor": 2400, "categories": ["Kitchen"] },
+    { "name": "Plain cup", "priceMinor": 300, "categories": ["Kitchen"] },
+    { "name": "Rake", "priceMinor": 1500, "categories": ["Garden"] }
+  ]
+}
