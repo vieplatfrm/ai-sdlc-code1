@@ -4,6 +4,8 @@ const { errorHandler } = require("./errors");
 const { createApiRouter } = require("./catalog/api");
 const { createCache, createCachedRepository } = require("./catalog/cache");
 const { createCatalogService } = require("./catalog/service");
+const { createWebRouter } = require("./catalog/web");
+const { staticFiles } = require("./static");
 
 // deps: { config, logger, repository, now }. Tests inject their own values.
 // Without a repository, the app has no catalog routes. now: the cache clock.
@@ -21,9 +23,12 @@ function createApp(deps = {}) {
       repository: createCachedRepository(deps.repository, cache),
       pageSize: config.pageSize,
     });
-    app.use("/api", createApiRouter({ service, maxAgeS: config.httpMaxAgeS }));
+    const options = { service, maxAgeS: config.httpMaxAgeS };
+    app.use("/api", createApiRouter(options));
+    app.use(createWebRouter(options));
   }
 
+  app.use("/static", staticFiles());
   app.use(express.json());
 
   app.get("/health", (req, res) => {

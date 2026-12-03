@@ -22,7 +22,7 @@ test("TC-54: write methods on /products give 405 (TH-08)", async () => {
     const response = await client[method]("/products");
     assert.equal(response.status, 405, method);
     assert.equal(response.headers.allow, "GET, HEAD");
-    assert.match(response.headers["content-type"], /charset=utf-8/);
+    assert.match(response.headers["content-type"], /charset=utf-8/i);
   }
 });
 
@@ -54,6 +54,6 @@ test("TC-56: static files have charset utf-8 (TH-10)", async () => {
   for (const file of ["placeholder.svg", "styles.css"]) {
     const response = await client.get(`/static/${file}`);
     assert.equal(response.status, 200, file);
-    assert.match(response.headers["content-type"], /charset=utf-8/);
+    assert.match(response.headers["content-type"], /charset=utf-8/i);
   }
 });

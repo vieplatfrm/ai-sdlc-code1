@@ -1,5 +1,6 @@
 // The JSON API (ADR-03). The routes are thin: the service has all the rules.
 const express = require("express");
+const { readOnly } = require("./read-only");
 
 // maxAgeS: how long a browser can keep an answer (ADR-02).
 function createApiRouter({ service, maxAgeS }) {
@@ -15,29 +16,21 @@ function createApiRouter({ service, maxAgeS }) {
     send(res, status === "ok" ? 200 : 404, body);
   }
 
-  // Express uses the GET handler for HEAD also. All other methods get 405 (TH-08).
-  function readOnly(path, handler) {
-    router
-      .route(path)
-      .get(handler)
-      .all((req, res) => {
-        res.set("Allow", "GET, HEAD");
-        res.status(405).json({ message: "Method not allowed" });
-      });
-  }
+  const refuse = (res) => res.json({ message: "Method not allowed" });
+  const route = (path, handler) => readOnly(router, path, handler, refuse);
 
-  readOnly("/products", (req, res) => {
+  route("/products", (req, res) => {
     const { page, category } = req.query;
     sendResult(res, service.listProducts({ page, category }));
   });
 
-  readOnly("/products/:id", (req, res) => {
+  route("/products/:id", (req, res) => {
     const result = service.getProduct(req.params.id);
     if (result.status === "ok") send(res, 200, result.product);
     else sendResult(res, result);
   });
 
-  readOnly("/categories", (req, res) => {
+  route("/categories", (req, res) => {
     send(res, 200, { categories: service.listCategories() });
   });
 

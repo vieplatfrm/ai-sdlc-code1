@@ -30,8 +30,8 @@ const shows = (world, text) =>
 
 Given(
   "the catalog has the products {string}, {string} and {string}",
-  function (...products) {
-    for (const name of products.slice(0, 3)) {
+  function (first, second, third) {
+    for (const name of [first, second, third]) {
       addProduct(this.catalogData, { name });
     }
   },
