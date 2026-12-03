@@ -1,0 +1,66 @@
+/* Fluid layout from 360 px. */
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0 auto;
+  max-width: 72rem;
+  padding: 1rem;
+  font-family: system-ui, sans-serif;
+  line-height: 1.5;
+  color: #111827;
+  background: #ffffff;
+  overflow-wrap: anywhere;
+}
+
+a {
+  color: #1d4ed8;
+}
+
+img {
+  display: block;
+  max-width: 100%;
+  height: auto;
+}
+
+.products {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 14rem), 1fr));
+  gap: 1rem;
+  padding: 0;
+  list-style: none;
+}
+
+.products li {
+  display: flex;
+  flex-direction: column;
+}
+
+.products img {
+  order: -1;
+  aspect-ratio: 1;
+  object-fit: contain;
+}
+
+.products h2 {
+  margin: 0.5rem 0 0;
+  font-size: 1.125rem;
+}
+
+.products p {
+  margin: 0;
+}
+
+nav {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1rem;
+  align-items: center;
+}
+
+nav a,
+header a {
+  display: inline-block;
+  padding: 0.5rem 0;
+}
