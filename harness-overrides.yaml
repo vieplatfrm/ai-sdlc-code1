@@ -9,6 +9,9 @@ commands:
     ".js": npx prettier --write {file}
 
 instructions:
+  extra_write_paths:
+    - package.json
+    - package-lock.json
   coding:
     - javascript
   testing:
