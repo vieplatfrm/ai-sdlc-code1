@@ -13,7 +13,8 @@
     "test:unit": "node --test \"tests/unit/**/*.test.js\"",
     "lint": "eslint . && prettier --check .",
     "format": "prettier --write .",
-    "coverage": "c8 --check-coverage --lines 80 --include \"src/catalog/**\" --reporter=text npm test"
+    "coverage": "c8 --check-coverage --lines 80 --include \"src/catalog/**\" --reporter=text npm test",
+    "seed": "node src/db/seed.js"
   },
   "dependencies": {
     "better-sqlite3": "^13.2.0",
