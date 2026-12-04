@@ -32,28 +32,63 @@ function listItem({ id, name, price, image }) {
   </li>`;
 }
 
-function pageLink(page, text) {
-  return html`<a href="/products?page=${page}">${text}</a>`;
+// The slug is encoded for the URL (TH-03). The `html` tag escapes the rest.
+const listUrl = (category) =>
+  `/products?category=${encodeURIComponent(category)}`;
+
+// A page link keeps the filter (REQ-13).
+function pageLink(page, category, text) {
+  const url =
+    category === undefined
+      ? `/products?page=${page}`
+      : `${listUrl(category)}&page=${page}`;
+  return html`<a href="${url}">${text}</a>`;
 }
 
 // REQ-04: the page number, the total, and the previous and next controls.
-function paging(page, totalPages) {
+function paging(page, totalPages, category) {
   return html`<nav aria-label="Pagination">
-    ${page > 1 && pageLink(page - 1, "Previous page")}
+    ${page > 1 && pageLink(page - 1, category, "Previous page")}
     <span>Page ${page} of ${totalPages}</span>
-    ${page < totalPages && pageLink(page + 1, "Next page")}
+    ${page < totalPages && pageLink(page + 1, category, "Next page")}
   </nav>`;
 }
 
-// The arguments are an "ok" result of the catalog service.
-function listPage({ page, totalPages, products, message }) {
+function categoryLink({ slug, name }, chosen) {
+  const current = slug === chosen && html` aria-current="true"`;
+  return html`<li><a href="${listUrl(slug)}" ${current}>${name}</a></li>`;
+}
+
+// REQ-10: choose one category. REQ-14: the clear link opens the full list.
+function filterControls(categories, chosen) {
+  const filtered = chosen !== undefined;
+  if (!filtered && categories.length === 0) return undefined;
+  return html`<nav class="categories" aria-label="Categories">
+    <ul>
+      ${categories.map((category) => categoryLink(category, chosen))}
+    </ul>
+    ${filtered && html`<a href="/products">Clear filter</a>`}
+  </nav>`;
+}
+
+// The result of an "ok" list of the catalog service, with the category choices.
+// category: the raw filter value. It is undefined for the full list.
+function listPage({
+  page,
+  totalPages,
+  products,
+  message,
+  categories = [],
+  category,
+}) {
   return layout(
     "Products",
-    html`${message && html`<p>${message}</p>`}
+    html`${filterControls(categories, category)}
+      ${message && html`<p>${message}</p>`}
       <ul class="products">
         ${products.map(listItem)}
       </ul>
-      ${paging(page, totalPages)}`,
+      ${paging(page, totalPages, category)}`,
   );
 }
 
