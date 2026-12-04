@@ -11,22 +11,35 @@ const { createCatalogRepository } = require("../../src/catalog/repository");
 
 const WCAG_AA = ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"];
 
+async function openInBrowser(world, width, path) {
+  const app = createApp({
+    config: loadConfig({}),
+    repository: createCatalogRepository(world.catalogData),
+  });
+  world.webServer = app.listen(0, "127.0.0.1");
+  await once(world.webServer, "listening");
+  world.browser = await chromium.launch({ channel: "chrome" });
+  world.page = await world.browser.newPage({
+    viewport: { width, height: 800 },
+  });
+  const { port } = world.webServer.address();
+  await world.page.goto(`http://127.0.0.1:${port}${path}`);
+}
+
 When(
   "a browser {int} pixels wide opens page {int} of the product list page",
   { timeout: 30000 },
   async function (width, page) {
-    const app = createApp({
-      config: loadConfig({}),
-      repository: createCatalogRepository(this.catalogData),
-    });
-    this.webServer = app.listen(0, "127.0.0.1");
-    await once(this.webServer, "listening");
-    this.browser = await chromium.launch({ channel: "chrome" });
-    this.page = await this.browser.newPage({
-      viewport: { width, height: 800 },
-    });
-    const { port } = this.webServer.address();
-    await this.page.goto(`http://127.0.0.1:${port}/products?page=${page}`);
+    await openInBrowser(this, width, `/products?page=${page}`);
+  },
+);
+
+When(
+  "a browser {int} pixels wide opens the product page of {string}",
+  { timeout: 30000 },
+  async function (width, name) {
+    assert.equal(name, "Blue mug");
+    await openInBrowser(this, width, `/products/${this.productId}`);
   },
 );
 
