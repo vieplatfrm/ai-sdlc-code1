@@ -2,7 +2,7 @@
 // Needs Google Chrome on the host. playwright-core downloads no browser.
 const assert = require("node:assert/strict");
 const { once } = require("node:events");
-const { When, Then, After } = require("@cucumber/cucumber");
+const { When, Then, Before, After } = require("@cucumber/cucumber");
 const axe = require("axe-core");
 const { chromium } = require("playwright-core");
 const { createApp } = require("../../src/app");
@@ -25,6 +25,10 @@ async function openInBrowser(world, width, path) {
   const { port } = world.webServer.address();
   await world.page.goto(`http://127.0.0.1:${port}${path}`);
 }
+
+Before(function () {
+  this.openInBrowser = (width, path) => openInBrowser(this, width, path);
+});
 
 When(
   "a browser {int} pixels wide opens page {int} of the product list page",

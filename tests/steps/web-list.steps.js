@@ -1,7 +1,7 @@
 // The product list and details web pages on SQLite `:memory:`.
 const assert = require("node:assert/strict");
 const request = require("supertest");
-const { Given, When, Then } = require("@cucumber/cucumber");
+const { Given, When, Then, Before } = require("@cucumber/cucumber");
 const { createApp } = require("../../src/app");
 const { loadConfig } = require("../../src/config");
 const { createCatalogRepository } = require("../../src/catalog/repository");
@@ -19,6 +19,11 @@ function appFor(world) {
 async function open(world, path) {
   world.response = await request(appFor(world)).get(path);
 }
+
+// Other step files open pages through the world.
+Before(function () {
+  this.openPage = (path) => open(this, path);
+});
 
 const names = (world) =>
   [...world.response.text.matchAll(/<h2[^>]*>\s*<a [^>]*>([^<]*)<\/a>/g)].map(
@@ -65,7 +70,7 @@ When("the shopper follows the {string} link", async function (text) {
     new RegExp(`<a href="([^"]*)"[^>]*>${text}</a>`),
   );
   assert.ok(link, `no "${text}" link`);
-  await open(this, link[1]);
+  await open(this, link[1].replaceAll("&amp;", "&"));
 });
 
 Then("the page shows {int} products", function (total) {
