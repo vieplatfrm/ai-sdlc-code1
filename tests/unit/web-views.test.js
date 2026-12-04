@@ -83,3 +83,64 @@ test("REQ-07: the product view has no empty description", () => {
     /class="description"/,
   );
 });
+
+const CATEGORIES = [
+  { slug: "gifts", name: "Gifts" },
+  { slug: "kitchen", name: "Kitchen" },
+];
+
+const filtered = (overrides) =>
+  listPage({
+    page: 1,
+    totalPages: 1,
+    products: [MUG],
+    categories: CATEGORIES,
+    category: "kitchen",
+    ...overrides,
+  });
+
+test("REQ-10: each category is a link, and no category is chosen", () => {
+  const out = filtered({ category: undefined });
+  assert.match(out, /<nav class="categories" aria-label="Categories">/);
+  assert.match(out, /<a href="\/products\?category=gifts">Gifts<\/a>/);
+  assert.match(out, /<a href="\/products\?category=kitchen">Kitchen<\/a>/);
+  assert.doesNotMatch(out, /aria-current|Clear filter/);
+});
+
+test("REQ-10: no categories and no filter give no category controls", () => {
+  assert.doesNotMatch(list(1, 1), /aria-label="Categories"|Clear filter/);
+});
+
+test("TC-23 REQ-11: filter links encode the slug (TH-03)", () => {
+  const slug = `a b&c="d"/#`;
+  const out = filtered({
+    totalPages: 2,
+    categories: [{ slug, name: "Odd" }],
+    category: slug,
+  });
+  const encoded = "a%20b%26c%3D%22d%22%2F%23";
+  assert.ok(out.includes(`href="/products?category=${encoded}"`));
+  assert.ok(out.includes(`href="/products?category=${encoded}&amp;page=2"`));
+  assert.ok(!out.includes(slug));
+});
+
+test("REQ-13: both paging links keep the filter", () => {
+  const out = filtered({ page: 2, totalPages: 3 });
+  assert.match(out, /href="\/products\?category=kitchen&amp;page=1"/);
+  assert.match(out, /href="\/products\?category=kitchen&amp;page=3"/);
+});
+
+test("TC-26 REQ-14: the clear filter link has no query", () => {
+  assert.match(filtered(), /<a href="\/products">Clear filter<\/a>/);
+});
+
+test("REQ-14: an empty filtered list can clear the filter", () => {
+  const out = filtered({
+    products: [],
+    categories: [],
+    category: "toys",
+    message: "No products in this category",
+  });
+  assert.match(out, /No products in this category/);
+  assert.match(out, /<a href="\/products">Clear filter<\/a>/);
+});
