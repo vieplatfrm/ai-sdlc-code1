@@ -57,3 +57,48 @@ test("TC-56: static files have charset utf-8 (TH-10)", async () => {
     assert.match(response.headers["content-type"], /charset=utf-8/i);
   }
 });
+
+test("TC-54, TC-56: the product page is read only, in utf-8 (TH-08)", async () => {
+  const { client } = setup();
+  for (const method of ["post", "put", "patch", "delete", "options"]) {
+    const response = await client[method]("/products/1");
+    assert.equal(response.status, 405, method);
+    assert.equal(response.headers.allow, "GET, HEAD");
+  }
+  const head = await client.head("/products/1");
+  assert.equal(head.status, 200);
+  assert.equal(head.headers["content-type"], "text/html; charset=utf-8");
+});
+
+test("TC-34 REQ-17: the product page gets Cache-Control, also on 404", async () => {
+  const { client } = setup({ HTTP_MAX_AGE_S: "30" });
+  for (const path of ["/products/1", "/products/999"]) {
+    const response = await client.get(path);
+    assert.equal(response.headers["cache-control"], "public, max-age=30");
+  }
+});
+
+test("TC-20 REQ-09: a bad product ID gives 404 (TH-01)", async () => {
+  const { client } = setup();
+  for (const id of ["abc", "0", "-1", "1.5", "1;DROP%20TABLE%20x"]) {
+    const response = await client.get(`/products/${id}`);
+    assert.equal(response.status, 404, id);
+    assert.match(response.text, /Product not found/);
+  }
+});
+
+test("TC-55 REQ-07: a repository error gives a generic 500 page (TH-07)", async () => {
+  const app = createApp({
+    config: loadConfig({}),
+    logger: { error() {} },
+    repository: {
+      findProduct() {
+        throw new Error("SELECT secret FROM products");
+      },
+    },
+  });
+  const response = await request(app).get("/products/1");
+  assert.equal(response.status, 500);
+  assert.match(response.text, /Something went wrong/);
+  assert.doesNotMatch(response.text, /SELECT|secret/);
+});
