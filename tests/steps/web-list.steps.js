@@ -1,4 +1,4 @@
-// The product list web page on SQLite `:memory:`.
+// The product list and details web pages on SQLite `:memory:`.
 const assert = require("node:assert/strict");
 const request = require("supertest");
 const { Given, When, Then } = require("@cucumber/cucumber");
@@ -21,7 +21,7 @@ async function open(world, path) {
 }
 
 const names = (world) =>
-  [...world.response.text.matchAll(/<h2[^>]*>([^<]*)<\/h2>/g)].map(
+  [...world.response.text.matchAll(/<h2[^>]*>\s*<a [^>]*>([^<]*)<\/a>/g)].map(
     (match) => match[1],
   );
 
@@ -123,3 +123,38 @@ Then("the placeholder image file loads", async function () {
     "image/svg+xml; charset=utf-8",
   );
 });
+
+const idOf = (world, name) =>
+  world.catalogData
+    .prepare("SELECT id FROM products WHERE name = ?")
+    .pluck()
+    .get(name);
+
+When("the shopper opens the product page of {string}", async function (name) {
+  await open(this, `/products/${idOf(this, name)}`);
+});
+
+When(
+  "the shopper opens the product page with the ID {string}",
+  async function (id) {
+    await open(this, `/products/${id}`);
+  },
+);
+
+Then(
+  "the page shows the name, the price, the description and the image of {string}",
+  function (name) {
+    shows(this, `<h1>${name}</h1>`);
+    shows(this, "9.50 EUR");
+    shows(this, "A mug for tea.");
+    shows(this, `<img src="/static/blue-mug.png" alt="${name}"`);
+  },
+);
+
+Then(
+  "the page shows the categories {string} and {string}",
+  function (first, second) {
+    shows(this, `<li>${first}</li>`);
+    shows(this, `<li>${second}</li>`);
+  },
+);
