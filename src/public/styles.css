@@ -64,3 +64,8 @@ header a {
   display: inline-block;
   padding: 0.5rem 0;
 }
+
+/* Keep the line breaks of a product description. */
+.description {
+  white-space: pre-line;
+}

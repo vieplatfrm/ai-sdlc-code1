@@ -1,7 +1,7 @@
 // The web pages (ADR-03). The routes are thin: the service has all the rules.
 const express = require("express");
 const { readOnly } = require("./read-only");
-const { listPage, messagePage } = require("./views");
+const { listPage, productPage, messagePage } = require("./views");
 
 // maxAgeS: how long a browser can keep an answer (ADR-02).
 function createWebRouter({ service, maxAgeS }) {
@@ -9,19 +9,25 @@ function createWebRouter({ service, maxAgeS }) {
 
   const refuse = (res) => res.send(messagePage("Method not allowed"));
 
-  readOnly(
-    router,
-    "/products",
-    (req, res) => {
-      const result = service.listProducts({ page: req.query.page });
-      const found = result.status === "ok";
-      res.set("Cache-Control", `public, max-age=${maxAgeS}`);
-      res
-        .status(found ? 200 : 404)
-        .send(found ? listPage(result) : messagePage(result.message));
-    },
-    refuse,
-  );
+  // Only an answer from the service gets the header. An error page does not.
+  function send(res, result, page) {
+    const found = result.status === "ok";
+    res.set("Cache-Control", `public, max-age=${maxAgeS}`);
+    res
+      .status(found ? 200 : 404)
+      .send(found ? page(result) : messagePage(result.message));
+  }
+
+  const route = (path, handler) => readOnly(router, path, handler, refuse);
+
+  route("/products", (req, res) => {
+    send(res, service.listProducts({ page: req.query.page }), listPage);
+  });
+
+  route("/products/:id", (req, res) => {
+    const result = service.getProduct(req.params.id);
+    send(res, result, ({ product }) => productPage(product));
+  });
 
   return router;
 }
