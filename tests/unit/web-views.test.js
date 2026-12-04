@@ -102,8 +102,8 @@ const filtered = (overrides) =>
 test("REQ-10: each category is a link, and no category is chosen", () => {
   const out = filtered({ category: undefined });
   assert.match(out, /<nav class="categories" aria-label="Categories">/);
-  assert.match(out, /<a href="\/products\?category=gifts">Gifts<\/a>/);
-  assert.match(out, /<a href="\/products\?category=kitchen">Kitchen<\/a>/);
+  assert.match(out, /<a href="\/products\?category=gifts" ?>Gifts<\/a>/);
+  assert.match(out, /<a href="\/products\?category=kitchen" ?>Kitchen<\/a>/);
   assert.doesNotMatch(out, /aria-current|Clear filter/);
 });
 
