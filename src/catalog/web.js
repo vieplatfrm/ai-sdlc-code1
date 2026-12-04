@@ -21,7 +21,11 @@ function createWebRouter({ service, maxAgeS }) {
   const route = (path, handler) => readOnly(router, path, handler, refuse);
 
   route("/products", (req, res) => {
-    send(res, service.listProducts({ page: req.query.page }), listPage);
+    const { page, category } = req.query;
+    const result = service.listProducts({ page, category });
+    send(res, result, (list) =>
+      listPage({ ...list, category, categories: service.listCategories() }),
+    );
   });
 
   route("/products/:id", (req, res) => {

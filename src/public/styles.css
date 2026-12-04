@@ -59,6 +59,18 @@ nav {
   align-items: center;
 }
 
+.categories ul {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1rem;
+  padding: 0;
+  list-style: none;
+}
+
+.categories [aria-current] {
+  font-weight: 700;
+}
+
 nav a,
 header a {
   display: inline-block;
