@@ -102,3 +102,29 @@ test("TC-55 REQ-07: a repository error gives a generic 500 page (TH-07)", async 
   assert.match(response.text, /Something went wrong/);
   assert.doesNotMatch(response.text, /SELECT|secret/);
 });
+
+test("TC-28 REQ-15: a bad category value gives an empty list (TH-01)", async () => {
+  const { client } = setup();
+  const queries = [
+    "category=Toys",
+    "category=a%27b",
+    "category=",
+    `category=${"a".repeat(51)}`,
+    "category=a&category=b",
+    "category[x]=1",
+    "category=%3Cscript%3E",
+  ];
+  for (const query of queries) {
+    const response = await client.get(`/products?${query}`);
+    assert.equal(response.status, 200, query);
+    assert.match(response.text, /No products in this category/);
+    assert.doesNotMatch(response.text, /<script/);
+  }
+});
+
+test("REQ-13: a filtered page out of range gives 404", async () => {
+  const { client } = setup();
+  const response = await client.get("/products?category=toys&page=2");
+  assert.equal(response.status, 404);
+  assert.match(response.text, /Page not found/);
+});
