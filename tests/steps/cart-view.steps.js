@@ -14,6 +14,7 @@ Before(function () {
   this.productIds = new Map();
   this.cart = { v: 1, changed: nowS() - 100, lines: [] };
   this.cartDeps = {};
+  this.cartApp = () => cartApp(this);
 });
 
 const cartApp = (world) =>
