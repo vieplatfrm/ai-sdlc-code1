@@ -2,7 +2,7 @@
 // The caller gives the storage, and reads it just before each use (REQ-21).
 // The server does the full check of the cart (TH-01).
 
-const KEY = "shoplite.cart";
+export const KEY = "shoplite.cart";
 const VERSION = 1;
 const DAY_S = 86400;
 
