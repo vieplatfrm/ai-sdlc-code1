@@ -78,3 +78,15 @@ Feature: Show the shopping cart
       | 360   | 5     |
       | 360   | 0     |
       | 1280  | 0     |
+
+  @REQ-10
+  Scenario Outline: The empty cart page has no accessibility errors
+    Given the stored cart is empty
+    When a browser <width> pixels wide shows the cart
+    Then the axe check shows 0 WCAG 2.2 AA errors
+    And the page has no horizontal scroll
+
+    Examples:
+      | width |
+      | 360   |
+      | 1280  |
