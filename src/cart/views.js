@@ -1,5 +1,5 @@
 // The cart HTML. All values go through the `html` tag (TH-04).
-// public/cart.js puts <main> in the page and sends the forms (ADR-03).
+// public/cart-page.mjs puts <main> in the page and sends the forms (ADR-03).
 const { html } = require("../catalog/html");
 const { documentPage } = require("../catalog/views");
 
@@ -76,11 +76,17 @@ function cartMain(result) {
 }
 
 // The server does not know the cart, so the page has no lines (ADR-01).
-function cartPage() {
+// ttlDays: the script reads it from its own element (the CSP allows no code).
+function cartPage(ttlDays) {
   const noScript = html`<noscript>
     <p>The cart needs JavaScript. Turn on JavaScript to see your cart.</p>
   </noscript>`;
-  return documentPage(TITLE, main({}, [], noScript));
+  const script = html`<script
+    type="module"
+    src="/static/cart-page.mjs"
+    data-ttl-days="${ttlDays}"
+  ></script>`;
+  return documentPage(TITLE, html`${main({}, [], noScript)} ${script}`);
 }
 
 module.exports = { cartMain, cartPage };

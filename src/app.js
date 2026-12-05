@@ -25,7 +25,7 @@ function cartRouter({ config, logger, repository, cartSource }) {
   });
   const maxLines = config.cartMaxLines;
   const service = createCartService({ source, codec, maxLines, logger });
-  return createCartRouter({ service });
+  return createCartRouter({ service, ttlDays: config.cartTtlDays });
 }
 
 // deps: { config, logger, repository, now, cartSource }. Tests inject values.
