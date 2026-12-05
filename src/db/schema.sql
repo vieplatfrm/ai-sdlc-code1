@@ -8,7 +8,9 @@ CREATE TABLE IF NOT EXISTS products (
   description TEXT    NOT NULL DEFAULT '',
   price_minor INTEGER NOT NULL CHECK (price_minor >= 0),
   currency    TEXT    NOT NULL,
-  image_path  TEXT
+  image_path  TEXT,
+  -- open.js adds this column to a file that does not have it (PBI #2 ADR-02).
+  stock       INTEGER NOT NULL DEFAULT 0 CHECK (stock >= 0)
 );
 
 CREATE TABLE IF NOT EXISTS categories (
