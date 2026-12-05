@@ -11,11 +11,13 @@ const { createCatalogRepository } = require("../../src/catalog/repository");
 
 const WCAG_AA = ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"];
 
-async function openInBrowser(world, width, path) {
-  const app = createApp({
+const catalogApp = (world) =>
+  createApp({
     config: loadConfig({}),
     repository: createCatalogRepository(world.catalogData),
   });
+
+async function openInBrowser(world, width, path, app = catalogApp(world)) {
   world.webServer = app.listen(0, "127.0.0.1");
   await once(world.webServer, "listening");
   world.browser = await chromium.launch({ channel: "chrome" });
@@ -27,7 +29,8 @@ async function openInBrowser(world, width, path) {
 }
 
 Before(function () {
-  this.openInBrowser = (width, path) => openInBrowser(this, width, path);
+  this.openInBrowser = (width, path, app) =>
+    openInBrowser(this, width, path, app);
 });
 
 When(
