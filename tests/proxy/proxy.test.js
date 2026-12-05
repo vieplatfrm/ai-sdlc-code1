@@ -1,0 +1,183 @@
+// TC-57..TC-59: Caddy and the real app process.
+// Needs Linux with Docker: the proxy container uses the host network.
+// Each test uses its own loopback address, so each has its own rate limit.
+const { test, before, after } = require("node:test");
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const http = require("node:http");
+const https = require("node:https");
+const net = require("node:net");
+const os = require("node:os");
+const path = require("node:path");
+const { execFileSync, spawn } = require("node:child_process");
+const { once } = require("node:events");
+const { setTimeout: sleep } = require("node:timers/promises");
+const { openDatabase } = require("../../src/db/open");
+const { addProduct } = require("../unit/catalog-db");
+
+const SRC = path.join(__dirname, "..", "..", "src");
+const IMAGE = "shoplite-caddy:test";
+const NAME = `shoplite-proxy-test-${process.pid}`;
+const LIMIT = 5;
+const ROOT_CERT = "/data/caddy/pki/authorities/local/root.crt";
+
+let dir;
+let app;
+let httpPort;
+let httpsPort;
+let ca;
+
+const docker = (...args) =>
+  execFileSync("docker", args, { encoding: "utf8", stdio: "pipe" });
+
+async function freePort() {
+  const server = net.createServer().listen(0);
+  await once(server, "listening");
+  const { port } = server.address();
+  server.close();
+  return port;
+}
+
+function send(client, options) {
+  return new Promise((resolve, reject) => {
+    const request = client.request(
+      { host: "127.0.0.1", agent: false, timeout: 5000, ...options },
+      (res) => {
+        res.resume();
+        res.on("end", () => resolve(res));
+      },
+    );
+    request.on("timeout", () => request.destroy(new Error("timeout")));
+    request.on("error", reject);
+    request.end();
+  });
+}
+
+const get = (from, url = "/api/products", headers = {}) =>
+  send(https, {
+    port: httpsPort,
+    path: url,
+    localAddress: from,
+    servername: "localhost",
+    ca,
+    headers: { host: `localhost:${httpsPort}`, ...headers },
+  });
+
+async function startApp() {
+  const file = path.join(dir, "catalog.db");
+  const db = openDatabase(file);
+  addProduct(db, { name: "Blue mug" });
+  db.close();
+  app = spawn(process.execPath, [path.join(SRC, "server.js")], {
+    env: { ...process.env, PORT: "0", DB_PATH: file, HTTP_MAX_AGE_S: "60" },
+  });
+  const [line] = await once(app.stdout, "data", {
+    signal: AbortSignal.timeout(10000),
+  });
+  return /port (\d+)/.exec(String(line))[1];
+}
+
+async function stopApp() {
+  if (!app || app.exitCode !== null || app.signalCode !== null) return;
+  app.kill();
+  await once(app, "exit");
+}
+
+// The proxy makes its certificate at start. Try until a request works.
+async function waitForProxy() {
+  const end = Date.now() + 30000;
+  for (;;) {
+    try {
+      ca = docker("exec", NAME, "cat", ROOT_CERT);
+      await get("127.0.0.10", "/health");
+      return;
+    } catch (err) {
+      if (Date.now() > end) throw err;
+      await sleep(500);
+    }
+  }
+}
+
+before(
+  async () => {
+    docker("build", "--tag", IMAGE, path.join(SRC, "proxy"));
+    dir = fs.mkdtempSync(path.join(os.tmpdir(), "shoplite-proxy-"));
+    const appPort = await startApp();
+    httpPort = await freePort();
+    httpsPort = await freePort();
+    const env = {
+      HTTP_PORT: httpPort,
+      HTTPS_PORT: httpsPort,
+      APP_UPSTREAM: `127.0.0.1:${appPort}`,
+      RATE_LIMIT_EVENTS: LIMIT,
+    };
+    docker(
+      "run",
+      "--detach",
+      "--name",
+      NAME,
+      "--network",
+      "host",
+      ...Object.entries(env).flatMap(([k, v]) => ["--env", `${k}=${v}`]),
+      IMAGE,
+    );
+    await waitForProxy();
+  },
+  { timeout: 600000 },
+);
+
+after(async () => {
+  try {
+    docker("rm", "--force", "--volumes", NAME);
+  } finally {
+    await stopApp();
+    if (dir) fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("TC-58: HTTP redirects to HTTPS (TH-05)", async () => {
+  const res = await send(http, {
+    port: httpPort,
+    path: "/api/products?page=1",
+    headers: { host: `localhost:${httpPort}` },
+  });
+  assert.ok([301, 308].includes(res.statusCode), String(res.statusCode));
+  assert.equal(
+    res.headers.location,
+    `https://localhost:${httpsPort}/api/products?page=1`,
+  );
+});
+
+test("TC-58: HTTPS answers have the HSTS header (TH-06)", async () => {
+  const res = await get("127.0.0.2");
+  assert.equal(res.statusCode, 200);
+  assert.equal(res.headers["strict-transport-security"], "max-age=31536000");
+});
+
+test("TC-59: 1 client above the limit gets 429, others get 200 (TH-04)", async () => {
+  for (let i = 0; i < LIMIT; i += 1) {
+    assert.equal((await get("127.0.0.3")).statusCode, 200);
+  }
+  const limited = await get("127.0.0.3");
+  assert.equal(limited.statusCode, 429);
+  assert.equal(
+    limited.headers["strict-transport-security"],
+    "max-age=31536000",
+  );
+  // A header from the client does not change the key of the limit.
+  const spoofed = await get("127.0.0.3", "/api/products", {
+    "x-forwarded-for": "203.0.113.7",
+  });
+  assert.equal(spoofed.statusCode, 429);
+  assert.equal((await get("127.0.0.4")).statusCode, 200);
+});
+
+// This test stops the app. Keep it last.
+test("TC-57 REQ-17: Cache-Control passes and the proxy keeps no copy", async () => {
+  const first = await get("127.0.0.5");
+  assert.equal(first.statusCode, 200);
+  assert.equal(first.headers["cache-control"], "public, max-age=60");
+  await stopApp();
+  const second = await get("127.0.0.5");
+  assert.equal(second.statusCode, 502);
+});
