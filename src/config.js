@@ -9,6 +9,9 @@ class ConfigError extends Error {
   }
 }
 
+// The largest delay of a Node timer and the largest SQLite busy timeout.
+const MAX_CART_VALUE = 2 ** 31 - 1;
+
 function wholeNumber(env, name, fallback, min, max) {
   const raw = env[name];
   if (raw === undefined) return fallback;
@@ -35,7 +38,18 @@ function loadConfig(env = process.env) {
   if (dbPath === "") {
     throw new ConfigError("DB_PATH must not be empty");
   }
-  return Object.freeze({ pageSize, cacheTtlS, httpMaxAgeS, dbPath });
+  // PBI #2: the cart limits (REQ-06, REQ-05, REQ-19).
+  const cartValue = (name, fallback) =>
+    wholeNumber(env, name, fallback, 1, MAX_CART_VALUE);
+  return Object.freeze({
+    pageSize,
+    cacheTtlS,
+    httpMaxAgeS,
+    dbPath,
+    cartMaxLines: cartValue("CART_MAX_LINES", 50),
+    cartTtlDays: cartValue("CART_TTL_DAYS", 30),
+    cartSourceTimeoutMs: cartValue("CART_SOURCE_TIMEOUT_MS", 3000),
+  });
 }
 
 module.exports = { loadConfig, ConfigError, MAX_DATA_AGE_S };
