@@ -47,7 +47,7 @@ function createApp(deps = {}) {
     });
     const options = { service, maxAgeS: config.httpMaxAgeS };
     app.use("/api", createApiRouter(options));
-    app.use(createWebRouter(options));
+    app.use(createWebRouter({ ...options, cartTtlDays: config.cartTtlDays }));
     // Before the app body parser: the cart has its own body limit.
     const { cartSource, repository } = deps;
     app.use("/cart", cartRouter({ config, logger, repository, cartSource }));
