@@ -149,24 +149,18 @@ Then("the browser must clear its stored cart", function () {
   assert.match(this.response.text, /<main[^>]*data-clear/);
 });
 
-// public/cart.js comes in a later task. The step puts the answer in the page.
+// The script of the page sends the stored cart (public/cart-page.mjs).
 When(
   "a browser {int} pixels wide shows the cart",
   { timeout: 30000 },
   async function (width) {
     await this.openInBrowser(width, "/cart", cartApp(this));
-    await this.page.evaluate(async (cart) => {
-      const { document, DOMParser, fetch } = globalThis;
-      const answer = await fetch("/cart/view", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ cart }),
-      });
-      const parsed = new DOMParser().parseFromString(
-        await answer.text(),
-        "text/html",
-      );
-      document.querySelector("main").replaceWith(parsed.querySelector("main"));
-    }, this.cart);
+    await this.page.evaluate(
+      (cart) =>
+        globalThis.localStorage.setItem("shoplite.cart", JSON.stringify(cart)),
+      this.cart,
+    );
+    await this.page.reload();
+    await this.page.waitForSelector("main noscript", { state: "detached" });
   },
 );
