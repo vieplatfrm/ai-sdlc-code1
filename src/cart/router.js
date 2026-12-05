@@ -20,6 +20,28 @@ function jsonOnly(req, res, next) {
 
 const jsonBody = [jsonOnly, express.json({ limit: BODY_LIMIT_BYTES })];
 
+// The HTTP status of each service result (ADR-03).
+const STATUS = {
+  ok: 200,
+  invalid: 400,
+  not_found: 404,
+  full: 409,
+  stock: 409,
+  unavailable: 503,
+};
+
+// action: one call of the cart service for the request.
+function answerWith(action) {
+  return async (req, res, next) => {
+    try {
+      const result = await action(req);
+      res.status(STATUS[result.status]).type("html").send(cartMain(result));
+    } catch (err) {
+      next(err);
+    }
+  };
+}
+
 // service: the cart service. Errors go to the app error handler (TH-08).
 function createCartRouter({ service }) {
   const router = express.Router();
@@ -30,14 +52,42 @@ function createCartRouter({ service }) {
   });
 
   // A view always answers 200, also when the source fails (REQ-20).
-  router.post("/view", jsonBody, async (req, res, next) => {
-    try {
-      const result = await service.view({ cart: req.body.cart });
-      res.type("html").send(cartMain(result));
-    } catch (err) {
-      next(err);
-    }
-  });
+  router.post(
+    "/view",
+    jsonBody,
+    answerWith(({ body }) => service.view({ cart: body.cart })),
+  );
+
+  // The changes. A reject gives a result with no cart, so no data-cart.
+  router.post(
+    "/lines",
+    jsonBody,
+    answerWith(({ body }) => {
+      const { cart, productId, quantity } = body;
+      return service.add({ cart, productId, quantity });
+    }),
+  );
+
+  router.post(
+    "/lines/:productId",
+    jsonBody,
+    answerWith(({ body, params }) => {
+      const { cart, quantity } = body;
+      return service.setQuantity({
+        cart,
+        productId: params.productId,
+        quantity,
+      });
+    }),
+  );
+
+  router.post(
+    "/lines/:productId/delete",
+    jsonBody,
+    answerWith(({ body, params }) =>
+      service.remove({ cart: body.cart, productId: params.productId }),
+    ),
+  );
 
   return router;
 }
