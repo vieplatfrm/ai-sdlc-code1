@@ -4,7 +4,8 @@ const { readOnly } = require("./read-only");
 const { listPage, productPage, messagePage } = require("./views");
 
 // maxAgeS: how long a browser can keep an answer (ADR-02).
-function createWebRouter({ service, maxAgeS }) {
+// cartTtlDays: CART_TTL_DAYS, for the add form of the product page.
+function createWebRouter({ service, maxAgeS, cartTtlDays }) {
   const router = express.Router();
 
   const refuse = (res) => res.send(messagePage("Method not allowed"));
@@ -29,8 +30,10 @@ function createWebRouter({ service, maxAgeS }) {
   });
 
   route("/products/:id", (req, res) => {
+    // This page runs the script that reads the cart store (TH-03).
+    res.set("Content-Security-Policy", "script-src 'self'");
     const result = service.getProduct(req.params.id);
-    send(res, result, ({ product }) => productPage(product));
+    send(res, result, ({ product }) => productPage(product, cartTtlDays));
   });
 
   return router;

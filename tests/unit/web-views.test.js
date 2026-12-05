@@ -74,7 +74,8 @@ test("TC-16 REQ-07: the product view escapes the data (TH-02)", () => {
     categories: [hostile],
   });
   assert.ok(out.includes("&lt;script&gt;&quot;&amp;&#39;"));
-  assert.doesNotMatch(out, /<script/);
+  // The only script element is the add script of the page.
+  assert.equal(out.match(/<script/g).length, 1);
 });
 
 test("REQ-07: the product view has no empty description", () => {

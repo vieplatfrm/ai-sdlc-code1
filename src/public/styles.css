@@ -116,6 +116,17 @@ header a {
   background: #fef3c7;
 }
 
+.add input,
+.add button {
+  min-height: 2rem;
+  font: inherit;
+}
+
+.add input {
+  width: 4rem;
+  margin: 0 0.5rem;
+}
+
 /* Text for a screen reader only. */
 .hidden {
   position: absolute;

@@ -1,5 +1,5 @@
 // The web pages as HTML text. All data goes through the `html` tag (TH-02).
-// The pages need no client JavaScript (ADR-03).
+// Only the add form of the product page needs client JavaScript (PBI #2).
 const { html } = require("./html");
 
 // main: the whole <main> element of the page.
@@ -100,13 +100,42 @@ function listPage({
   );
 }
 
-// The argument is the product of an "ok" result of the catalog service.
-function productPage({ name, price, description, categories, image }) {
+// public/cart-add.mjs sends the form and turns the button on. With no script,
+// the browser must not send it: the cart accepts only JSON.
+// ttlDays: the script reads it from its own element (the CSP allows no code).
+function addForm(id, ttlDays) {
+  return html`<form class="add" method="post" action="/cart/lines">
+      <input type="hidden" name="productId" value="${id}" />
+      <label for="quantity">Quantity</label>
+      <input
+        id="quantity"
+        name="quantity"
+        value="1"
+        inputmode="numeric"
+        size="3"
+      />
+      <button disabled>Add to cart</button>
+    </form>
+    <p role="status"></p>
+    <noscript>
+      <p>The cart needs JavaScript. Turn on JavaScript to add to your cart.</p>
+    </noscript>
+    <script
+      type="module"
+      src="/static/cart-add.mjs"
+      data-ttl-days="${ttlDays}"
+    ></script>`;
+}
+
+// product: of an "ok" result of the catalog service. ttlDays: CART_TTL_DAYS.
+function productPage(product, ttlDays) {
+  const { id, name, price, description, categories, image } = product;
   return layout(
     name,
     html`<img src="${image}" alt="${name}" width="320" height="320" />
       <p>${price}</p>
       ${description && html`<p class="description">${description}</p>`}
+      ${addForm(id, ttlDays)}
       <h2>Categories</h2>
       <ul>
         ${categories.map((category) => html`<li>${category}</li>`)}
