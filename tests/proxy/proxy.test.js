@@ -49,7 +49,7 @@ function send(client, options) {
     );
     request.on("timeout", () => request.destroy(new Error("timeout")));
     request.on("error", reject);
-    request.end();
+    request.end(options.body);
   });
 }
 
@@ -171,6 +171,40 @@ test("TC-59: 1 client above the limit gets 429, others get 200 (TH-04)", async (
   });
   assert.equal(spoofed.statusCode, 429);
   assert.equal((await get("127.0.0.4")).statusCode, 200);
+});
+
+const post = (from, url) => {
+  const body = JSON.stringify({
+    cart: { v: 1, changed: Math.floor(Date.now() / 1000), lines: [] },
+    productId: "1",
+  });
+  return send(https, {
+    method: "POST",
+    port: httpsPort,
+    path: url,
+    localAddress: from,
+    servername: "localhost",
+    ca,
+    body,
+    headers: {
+      host: `localhost:${httpsPort}`,
+      "content-type": "application/json",
+      "content-length": Buffer.byteLength(body),
+    },
+  });
+};
+
+test("PBI 2 TC-71 REQ-01: the limit covers the cart changes (TH-05)", async () => {
+  const urls = ["/cart/lines", "/cart/lines/1", "/cart/lines/1/delete"];
+  for (let i = 0; i < LIMIT; i += 1) {
+    const res = await post("127.0.0.6", urls[i % urls.length]);
+    assert.notEqual(res.statusCode, 429);
+  }
+  for (const url of urls) {
+    assert.equal((await post("127.0.0.6", url)).statusCode, 429, url);
+  }
+  const other = await post("127.0.0.7", "/cart/lines/1/delete");
+  assert.equal(other.statusCode, 200);
 });
 
 // This test stops the app. Keep it last.
