@@ -53,6 +53,12 @@ test("TC-58 TC-59 TC-60 REQ-03: headers of the cart answers", async () => {
   }
 });
 
+test("REQ-05: the page gives CART_TTL_DAYS to the script", async () => {
+  const { app } = setup({ config: loadConfig({ CART_TTL_DAYS: "7" }) });
+  const response = await request(app).get("/cart");
+  assert.match(response.text, /data-ttl-days="7"/);
+});
+
 test("TC-57 REQ-03: a body of 4096 bytes passes", async () => {
   const response = await post(setup().app, bodyOf(4096));
   assert.equal(response.status, 200);

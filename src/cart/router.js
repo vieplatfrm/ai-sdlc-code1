@@ -42,13 +42,13 @@ function answerWith(action) {
   };
 }
 
-// service: the cart service. Errors go to the app error handler (TH-08).
-function createCartRouter({ service }) {
+// service: the cart service. ttlDays: CART_TTL_DAYS (REQ-05). Errors go to the app error handler (TH-08).
+function createCartRouter({ service, ttlDays }) {
   const router = express.Router();
   router.use(safeHeaders);
 
   router.get("/", (req, res) => {
-    res.type("html").send(cartPage());
+    res.type("html").send(cartPage(ttlDays));
   });
 
   // A view always answers 200, also when the source fails (REQ-20).

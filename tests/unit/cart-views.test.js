@@ -84,10 +84,18 @@ test("TC-43 REQ-08: each quantity input has a label", async () => {
   }
 });
 
-test("TC-43 REQ-08: the page has a noscript message and no script", () => {
-  const markup = cartPage();
+test("TC-43 REQ-08: the page has a noscript message", () => {
+  const markup = cartPage(30);
   assert.match(markup, /<noscript>[\s\S]*JavaScript[\s\S]*<\/noscript>/);
   assert.match(markup, /<p role="status">/);
   assert.match(markup, /name="viewport"/);
-  assert.doesNotMatch(markup, /<script/);
+});
+
+test("TC-59 REQ-05: the page has one own script with the cart age", () => {
+  const scripts = cartPage(7).match(/<script[\s\S]*?<\/script>/g);
+  assert.equal(scripts.length, 1);
+  assert.match(scripts[0], /type="module"/);
+  assert.match(scripts[0], /src="\/static\/cart-page\.mjs"/);
+  assert.match(scripts[0], /data-ttl-days="7"/);
+  assert.match(scripts[0], /><\/script>$/); // no inline code (TH-03)
 });
