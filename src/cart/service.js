@@ -108,6 +108,18 @@ function createCartService({ source, codec, maxLines, logger = console }) {
     return undefined;
   }
 
+  // A removal needs no source answer, so it works during a failure (ADR-04).
+  async function removeLine(current, id) {
+    const lines = current.lines.filter((entry) => entry.id !== id);
+    const products = await lookUp(idsOf(lines));
+    // No line removed is no change, so `changed` stays (REQ-05).
+    let cart;
+    if (lines.length < current.lines.length) cart = codec.write(lines);
+    else if (!current.clear) cart = codec.write(lines, current.changed);
+    const message = products ? undefined : NO_SOURCE;
+    return answer("ok", current, products, { message, lines, cart });
+  }
+
   return {
     // cart: the raw stored cart of the request, here and below.
     // productId and quantity: the raw request values.
@@ -163,6 +175,8 @@ function createCartService({ source, codec, maxLines, logger = console }) {
       const id = parseProductId(productId);
       const line = current.lines.find((entry) => entry.id === id);
       const input = parseSetQuantity(quantity, { inCart: Boolean(line) });
+      // The check allows 0 only for a line in the cart (REQ-23).
+      if (input.quantity === 0) return removeLine(current, id);
       const products = await lookUp(idsOf(current.lines));
 
       if (input.error) {
@@ -182,6 +196,10 @@ function createCartService({ source, codec, maxLines, logger = console }) {
         entry === line ? next : entry,
       );
       return accept(current, products, lines);
+    },
+
+    async remove({ cart, productId }) {
+      return removeLine(readCart(cart), parseProductId(productId));
     },
   };
 }
