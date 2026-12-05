@@ -58,6 +58,16 @@ async function start(world) {
   await world.page.evaluate(() => (globalThis.sameDocument = true));
 }
 
+// The script turns the button on when it can send the form.
+const addButton = (page) =>
+  page.getByRole("button", { name: "Add to cart", disabled: false });
+
+async function openProduct(world, name, page = world.page) {
+  const url = new URL(`/products/${world.productIds.get(name)}`, world.cartUrl);
+  await page.goto(url.href);
+  await addButton(page).waitFor();
+}
+
 const quantityInput = (page, name) =>
   page.getByLabel(`Quantity of ${name}`, { exact: true });
 
@@ -91,6 +101,48 @@ Given(
 Given("a second tab shows the cart page", SLOW, async function () {
   this.second = await this.context.newPage();
   await openCart(this, this.second);
+});
+
+Given(
+  "the browser has the stored cart and shows the product page of {string}",
+  SLOW,
+  async function (name) {
+    await start(this);
+    await openProduct(this, name);
+  },
+);
+
+Given(
+  "a second tab shows the product page of {string}",
+  SLOW,
+  async function (name) {
+    this.second = await this.context.newPage();
+    await openProduct(this, name, this.second);
+  },
+);
+
+Given("the browser is {int} pixels wide", async function (width) {
+  await this.page.setViewportSize({ width, height: 800 });
+});
+
+When("the shopper adds the product with quantity {string}", async function (q) {
+  this.productUrl = this.page.url();
+  await this.page.getByLabel("Quantity", { exact: true }).fill(q);
+  await addButton(this.page).click();
+});
+
+When("the shopper adds the product in the second tab", async function () {
+  await addButton(this.second).click();
+  await this.second.waitForURL(this.cartUrl);
+});
+
+Then("the browser opens the cart page", async function () {
+  await this.page.waitForURL(this.cartUrl);
+  await ready(this.page);
+});
+
+Then("the browser stays on the product page", function () {
+  assert.equal(this.page.url(), this.productUrl);
 });
 
 Given("the data source now fails", function () {
