@@ -2,11 +2,16 @@
 // Results hold the shown fields only. Prices and stock come from the source
 // on each call, never from the browser (TH-02). The service only reads (TH-09).
 const { formatPrice } = require("../catalog/price");
+const { parseProductId } = require("../catalog/input");
+const { parseAddQuantity, parseSetQuantity } = require("./input");
 
 const CURRENCY = "EUR"; // BR-03: all products use one currency.
 const EMPTY = "Your cart is empty";
 const GONE = "Product not available";
 const NO_SOURCE = "Prices and stock are not available";
+const NOT_FOUND = "Product not found";
+const FULL = "Cart is full";
+const NOT_CHANGED = "Cart not changed. Try again";
 
 const onlyAvailable = (stock) => `Only ${stock} available`;
 
@@ -53,7 +58,7 @@ function showCart(lines, products) {
 }
 
 // source: findMany(ids) of the product source. codec: the cart codec.
-function createCartService({ source, codec, logger = console }) {
+function createCartService({ source, codec, maxLines, logger = console }) {
   // One source call for each request, or none for no IDs. undefined: failed.
   async function lookUp(ids) {
     if (ids.length === 0) return new Map();
@@ -81,11 +86,34 @@ function createCartService({ source, codec, logger = console }) {
     return result;
   }
 
+  const idsOf = (lines) => lines.map(({ id }) => id);
+
+  const reject = (status, message, current, products) =>
+    answer(status, current, products, { message });
+
+  function accept(current, products, lines) {
+    return answer("ok", current, products, { lines, cart: codec.write(lines) });
+  }
+
+  // The checks that an add and a set share, after the input checks.
+  function checkStock(current, products, product, quantity, missing) {
+    if (!products) {
+      return reject("unavailable", NOT_CHANGED, current, products);
+    }
+    if (!product) return reject("not_found", missing, current, products);
+    if (quantity > product.stock) {
+      const message = onlyAvailable(product.stock);
+      return reject("stock", message, current, products);
+    }
+    return undefined;
+  }
+
   return {
     // cart: the raw stored cart of the request, here and below.
+    // productId and quantity: the raw request values.
     async view({ cart }) {
       const current = readCart(cart);
-      const products = await lookUp(current.lines.map(({ id }) => id));
+      const products = await lookUp(idsOf(current.lines));
       if (!products) {
         return answer("ok", current, products, { message: NO_SOURCE });
       }
@@ -94,6 +122,66 @@ function createCartService({ source, codec, logger = console }) {
         ? undefined
         : codec.write(current.lines, current.changed);
       return answer("ok", current, products, { cart: same });
+    },
+
+    async add({ cart, productId, quantity }) {
+      const current = readCart(cart);
+      const id = parseProductId(productId);
+      const line = current.lines.find((entry) => entry.id === id);
+      const input = parseAddQuantity(quantity);
+      const full = !line && current.lines.length >= maxLines;
+      const ids = idsOf(current.lines);
+      if (!line && !full && !input.error && id !== undefined) ids.push(id);
+      const products = await lookUp(ids);
+
+      if (input.error) {
+        return reject("invalid", input.error, current, products);
+      }
+      if (id === undefined) {
+        return reject("not_found", NOT_FOUND, current, products);
+      }
+      if (full) return reject("full", FULL, current, products);
+
+      const next = { id, quantity: (line?.quantity ?? 0) + input.quantity };
+      const product = products?.get(id);
+      const refused = checkStock(
+        current,
+        products,
+        product,
+        next.quantity,
+        NOT_FOUND,
+      );
+      if (refused) return refused;
+      const lines = line
+        ? current.lines.map((entry) => (entry === line ? next : entry))
+        : [...current.lines, next];
+      return accept(current, products, lines);
+    },
+
+    async setQuantity({ cart, productId, quantity }) {
+      const current = readCart(cart);
+      const id = parseProductId(productId);
+      const line = current.lines.find((entry) => entry.id === id);
+      const input = parseSetQuantity(quantity, { inCart: Boolean(line) });
+      const products = await lookUp(idsOf(current.lines));
+
+      if (input.error) {
+        return reject("invalid", input.error, current, products);
+      }
+      if (!line) return reject("not_found", NOT_FOUND, current, products);
+      const refused = checkStock(
+        current,
+        products,
+        products?.get(id),
+        input.quantity,
+        GONE,
+      );
+      if (refused) return refused;
+      const next = { id, quantity: input.quantity };
+      const lines = current.lines.map((entry) =>
+        entry === line ? next : entry,
+      );
+      return accept(current, products, lines);
     },
   };
 }
