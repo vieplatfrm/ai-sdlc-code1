@@ -1,4 +1,8 @@
 const express = require("express");
+const { createCartRouter } = require("./cart/router");
+const { createCartService } = require("./cart/service");
+const { createCartCodec } = require("./cart/payload");
+const { createProductSource } = require("./cart/source");
 const { loadConfig } = require("./config");
 const { errorHandler } = require("./errors");
 const { createApiRouter } = require("./catalog/api");
@@ -7,8 +11,26 @@ const { createCatalogService } = require("./catalog/service");
 const { createWebRouter } = require("./catalog/web");
 const { staticFiles } = require("./static");
 
-// deps: { config, logger, repository, now }. Tests inject their own values.
-// Without a repository, the app has no catalog routes. now: the cache clock.
+// The cart reads the repository with no cache (BR-06). cartSource replaces it.
+function cartRouter({ config, logger, repository, cartSource }) {
+  const source =
+    cartSource ||
+    createProductSource({
+      findStock: (ids) => repository.findStock(ids),
+      timeoutMs: config.cartSourceTimeoutMs,
+    });
+  const codec = createCartCodec({
+    maxLines: config.cartMaxLines,
+    ttlDays: config.cartTtlDays,
+  });
+  const maxLines = config.cartMaxLines;
+  const service = createCartService({ source, codec, maxLines, logger });
+  return createCartRouter({ service });
+}
+
+// deps: { config, logger, repository, now, cartSource }. Tests inject values.
+// Without a repository, the app has no catalog or cart routes.
+// now: the cache clock.
 function createApp(deps = {}) {
   const config = deps.config || loadConfig();
   const logger = deps.logger || console;
@@ -26,6 +48,9 @@ function createApp(deps = {}) {
     const options = { service, maxAgeS: config.httpMaxAgeS };
     app.use("/api", createApiRouter(options));
     app.use(createWebRouter(options));
+    // Before the app body parser: the cart has its own body limit.
+    const { cartSource, repository } = deps;
+    app.use("/cart", cartRouter({ config, logger, repository, cartSource }));
   }
 
   app.use("/static", staticFiles());
