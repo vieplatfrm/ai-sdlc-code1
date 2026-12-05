@@ -11,6 +11,7 @@
     "start": "node src/server.js",
     "test": "npm run test:unit && cucumber-js",
     "test:unit": "node --test \"tests/unit/**/*.test.js\"",
+    "test:proxy": "node --test \"tests/proxy/**/*.test.js\"",
     "lint": "eslint . && prettier --check .",
     "format": "prettier --write .",
     "coverage": "c8 --check-coverage --lines 80 --include \"src/catalog/**\" --reporter=text npm test",
