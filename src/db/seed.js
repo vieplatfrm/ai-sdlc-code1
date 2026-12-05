@@ -25,8 +25,8 @@ function insertCategories(db, total) {
 
 function insertProducts(db, total, categoryIds) {
   const product = db.prepare(
-    `INSERT INTO products (name, description, price_minor, currency)
-     VALUES (?, ?, ?, 'EUR')`,
+    `INSERT INTO products (name, description, price_minor, currency, stock)
+     VALUES (?, ?, ?, 'EUR', ?)`,
   );
   const link = db.prepare(
     `INSERT OR IGNORE INTO product_categories (product_id, category_id)
@@ -35,10 +35,12 @@ function insertProducts(db, total, categoryIds) {
   for (let i = 0; i < total; i += 1) {
     const name = `Product ${String(i + 1).padStart(5, "0")}`;
     const price = 100 + ((i * 37) % 5000);
+    const stock = 1 + ((i * 7) % 50);
     const id = product.run(
       name,
       `Sample text for ${name}.`,
       price,
+      stock,
     ).lastInsertRowid;
     link.run(id, categoryIds[i % categoryIds.length]);
     // Each third product is also in the next category (REQ-12).

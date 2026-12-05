@@ -35,6 +35,12 @@ function createCatalogRepository(db) {
      ORDER BY c.name COLLATE NOCASE, c.id`,
   );
 
+  // One bound JSON list keeps one statement for any number of IDs.
+  const stockOf = db.prepare(
+    `SELECT id, name, price_minor, currency, stock FROM products
+     WHERE id IN (SELECT value FROM json_each(?))`,
+  );
+
   return {
     // category: a slug. Leave it undefined for all products.
     countProducts({ category } = {}) {
@@ -53,6 +59,12 @@ function createCatalogRepository(db) {
       const product = productById.get(id);
       if (!product) return undefined;
       return { ...product, categories: categoriesOf.all(id) };
+    },
+
+    // For the cart (PBI #2 ADR-02). Call it with no cache (BR-06).
+    // ids: product IDs that the caller checked. Missing IDs give no row.
+    findStock(ids) {
+      return stockOf.all(JSON.stringify(ids));
     },
 
     // Only categories with 1 or more products (REQ-10).

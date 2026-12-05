@@ -13,8 +13,8 @@ function addCategory(db, name) {
 function addProduct(db, product) {
   const { lastInsertRowid } = db
     .prepare(
-      `INSERT INTO products (name, description, price_minor, currency, image_path)
-       VALUES (?, ?, ?, ?, ?)`,
+      `INSERT INTO products (name, description, price_minor, currency, image_path, stock)
+       VALUES (?, ?, ?, ?, ?, ?)`,
     )
     .run(
       product.name,
@@ -22,6 +22,7 @@ function addProduct(db, product) {
       product.priceMinor || 100,
       "EUR",
       product.imagePath || null,
+      product.stock || 0,
     );
   for (const category of product.categories || []) {
     db.prepare(
