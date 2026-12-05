@@ -40,11 +40,12 @@ function createCartCodec({ maxLines, ttlDays, now = Date.now }) {
       };
     },
 
-    // The new stored cart after a change, with the server time.
-    write(lines) {
+    // The stored cart. A change takes the server time. A view gives the old
+    // time, so the 30 days do not start again (REQ-05).
+    write(lines, changed = nowS()) {
       return {
         v: VERSION,
-        changed: nowS(),
+        changed,
         lines: lines.map(({ id, quantity }) => [id, quantity]),
       };
     },
