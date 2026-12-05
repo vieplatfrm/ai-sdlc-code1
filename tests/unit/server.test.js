@@ -33,4 +33,16 @@ test("the server serves the catalog from DB_PATH", async (t) => {
   const response = await fetch(`http://127.0.0.1:${port}/api/products`);
   const body = await response.json();
   assert.equal(body.products[0].name, "Blue mug");
+
+  const cart = {
+    v: 1,
+    changed: Math.floor(Date.now() / 1000),
+    lines: [[1, 1]],
+  };
+  const view = await fetch(`http://127.0.0.1:${port}/cart/view`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ cart }),
+  });
+  assert.match(await view.text(), /Total: 1\.00 EUR/);
 });

@@ -2,6 +2,7 @@ const { createApp } = require("./app");
 const { loadConfig, ConfigError } = require("./config");
 const { openDatabase } = require("./db/open");
 const { createCatalogRepository } = require("./catalog/repository");
+const { createProductSource, createSqliteLookup } = require("./cart/source");
 
 function start() {
   let config;
@@ -16,7 +17,14 @@ function start() {
 
   const port = Number(process.env.PORT) || 3000;
   const repository = createCatalogRepository(openDatabase(config.dbPath));
-  const server = createApp({ config, repository }).listen(port, () => {
+  // The cart reads through its own read-only connection (ADR-04, TH-09).
+  const timeoutMs = config.cartSourceTimeoutMs;
+  const cartSource = createProductSource({
+    findStock: createSqliteLookup(config.dbPath, { timeoutMs }),
+    timeoutMs,
+  });
+  const app = createApp({ config, repository, cartSource });
+  const server = app.listen(port, () => {
     console.log(`ShopLite listening on port ${server.address().port}`);
   });
 }
