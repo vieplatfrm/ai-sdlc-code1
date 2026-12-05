@@ -2,7 +2,8 @@
 // The pages need no client JavaScript (ADR-03).
 const { html } = require("./html");
 
-function layout(title, content) {
+// main: the whole <main> element of the page.
+function documentPage(title, main) {
   return String(
     html`<!doctype html>
       <html lang="en">
@@ -14,12 +15,19 @@ function layout(title, content) {
         </head>
         <body>
           <header><a href="/products">ShopLite</a></header>
-          <main>
-            <h1>${title}</h1>
-            ${content}
-          </main>
+          ${main}
         </body>
       </html> `,
+  );
+}
+
+function layout(title, content) {
+  return documentPage(
+    title,
+    html`<main>
+      <h1>${title}</h1>
+      ${content}
+    </main>`,
   );
 }
 
@@ -114,4 +122,4 @@ function messagePage(message) {
   );
 }
 
-module.exports = { listPage, productPage, messagePage };
+module.exports = { documentPage, listPage, productPage, messagePage };
