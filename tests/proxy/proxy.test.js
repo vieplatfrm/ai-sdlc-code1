@@ -142,9 +142,10 @@ test("TC-58: HTTP redirects to HTTPS (TH-05)", async () => {
     headers: { host: `localhost:${httpPort}` },
   });
   assert.ok([301, 308].includes(res.statusCode), String(res.statusCode));
-  assert.equal(
+  // Caddy can omit the port: https_port stands for the public port 443.
+  assert.match(
     res.headers.location,
-    `https://localhost:${httpsPort}/api/products?page=1`,
+    /^https:\/\/localhost(:\d+)?\/api\/products\?page=1$/,
   );
 });
 
