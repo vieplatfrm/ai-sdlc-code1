@@ -14,7 +14,7 @@
     "test:proxy": "node --test \"tests/proxy/**/*.test.js\"",
     "lint": "eslint . && prettier --check .",
     "format": "prettier --write .",
-    "coverage": "c8 --check-coverage --lines 80 --include \"src/catalog/**\" --reporter=text npm test",
+    "coverage": "c8 --check-coverage --lines 80 --include \"src/catalog/**\" --include \"src/cart/**\" --include \"src/public/cart.js\" --reporter=text npm test",
     "seed": "node src/db/seed.js"
   },
   "dependencies": {
