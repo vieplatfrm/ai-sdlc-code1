@@ -7,6 +7,12 @@ commands:
     - npm test
   format_on_edit:
     ".js": npx prettier --write {file}
+  # Run by the DevOps step on the merged default branch (project architecture, physical view).
+  # The Foundation PBI (P-04) delivers these two files. Until then `deploy` has nothing to run.
+  deploy:
+    - sh src/deploy/deploy.sh
+  smoke:
+    - node src/deploy/smoke.js
 
 instructions:
   extra_write_paths:
