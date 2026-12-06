@@ -28,7 +28,7 @@ jobs:
     if: >-
       github.event_name == 'push' ||
       (github.event_name == 'pull_request' && github.event.action != 'closed')
-    uses: vieplatfrm/ai-sdlc-harness/.github/workflows/validate.yml@v1.16.1
+    uses: vieplatfrm/ai-sdlc-harness/.github/workflows/validate.yml@v1.16.2
     with:
       kind: code
       harness_repo: vieplatfrm/ai-sdlc-harness
