@@ -1,0 +1,14 @@
+# Build context of src/deploy/app.Dockerfile (plan Q1, TH-18).
+# Deny all files. Then allow only the files that the app needs.
+*
+!package.json
+!package-lock.json
+!src
+
+# Docker applies the last matching rule. Never send these, even inside src.
+**/.git
+**/.env*
+**/*.db
+**/*.db-*
+**/tests
+**/node_modules
