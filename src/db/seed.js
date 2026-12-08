@@ -1,5 +1,5 @@
 // Seed job: write sample catalog data to the database in DB_PATH.
-// Usage: node src/db/seed.js [--count N] [--categories N] [--reset]
+// Usage: node src/db/seed.js [--count N] [--categories N] [--reset | --if-empty]
 const { parseArgs } = require("node:util");
 const { loadConfig } = require("../config");
 const { openDatabase } = require("./open");
@@ -49,11 +49,19 @@ function insertProducts(db, total, categoryIds) {
 }
 
 // reset: delete all catalog data first. Without it, existing data stays.
-function seed(db, { count = 45, categories = 5, reset = false } = {}) {
+// ifEmpty: when the catalog has data, write nothing and return false (REQ-06).
+// Returns true when the seed wrote the sample data.
+function seed(
+  db,
+  { count = 45, categories = 5, reset = false, ifEmpty = false } = {},
+) {
   checkNumber("count", count, 0);
   checkNumber("categories", categories, 1);
+  if (reset && ifEmpty) {
+    throw new Error("Use --if-empty and --reset alone, not together.");
+  }
   // One transaction: the app sees the old data or the new data, not a part.
-  db.transaction(() => {
+  return db.transaction(() => {
     if (reset) {
       db.exec(
         "DELETE FROM product_categories; DELETE FROM products; DELETE FROM categories;",
@@ -65,10 +73,12 @@ function seed(db, { count = 45, categories = 5, reset = false } = {}) {
       )
       .pluck()
       .get();
+    if (used && ifEmpty) return false;
     if (used) {
       throw new Error("The catalog has data. Use --reset to replace it.");
     }
     insertProducts(db, count, insertCategories(db, categories));
+    return true;
   })();
 }
 
@@ -79,16 +89,19 @@ function main(args) {
       count: { type: "string" },
       categories: { type: "string" },
       reset: { type: "boolean" },
+      "if-empty": { type: "boolean" },
     },
   });
   const number = (text) => (text === undefined ? undefined : Number(text));
   const db = openDatabase(loadConfig().dbPath);
   try {
-    seed(db, {
+    const wrote = seed(db, {
       count: number(values.count),
       categories: number(values.categories),
       reset: values.reset,
+      ifEmpty: values["if-empty"],
     });
+    if (!wrote) console.log("Seed skipped: the catalog has data.");
   } finally {
     db.close();
   }
