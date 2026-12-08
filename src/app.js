@@ -9,6 +9,7 @@ const { createApiRouter } = require("./catalog/api");
 const { createCache, createCachedRepository } = require("./catalog/cache");
 const { createCatalogService } = require("./catalog/service");
 const { createWebRouter } = require("./catalog/web");
+const { createFoundationRouter } = require("./foundation/page");
 const { staticFiles } = require("./static");
 
 // The cart reads the repository with no cache (BR-06). cartSource replaces it.
@@ -53,6 +54,8 @@ function createApp(deps = {}) {
     app.use("/cart", cartRouter({ config, logger, repository, cartSource }));
   }
 
+  // The thin page needs no repository (PBI #62).
+  app.use(createFoundationRouter());
   app.use("/static", staticFiles());
   app.use(express.json());
 
