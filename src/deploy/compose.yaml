@@ -1,0 +1,97 @@
+# The Compose project of ShopLite on the demo host (PBI #62, ADR-01, ADR-03).
+# deploy.sh runs it: docker compose -p shoplite -f src/deploy/compose.yaml ...
+# SHOPLITE_COMMIT: the short commit ID. deploy.sh sets it (REQ-05).
+# SITE_ADDRESS: the public host name of the proxy. Default "localhost".
+name: shoplite
+
+# Log rotation: 3 files of 10 MB for each service (TH-21).
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: 10m
+    max-file: "3"
+
+services:
+  proxy:
+    image: shoplite-proxy:${SHOPLITE_COMMIT}
+    build:
+      context: ../proxy
+      labels:
+        org.opencontainers.image.revision: ${SHOPLITE_COMMIT}
+    # The only published ports of the project (REQ-08, TH-17).
+    ports:
+      - "80:80"
+      - "443:443"
+    environment:
+      APP_UPSTREAM: app:3000
+      SITE_ADDRESS: ${SITE_ADDRESS:-localhost}
+    volumes:
+      # The local certificate authority of Caddy stays across deploys.
+      - caddy_data:/data
+    networks:
+      - edge
+      - backend
+    depends_on:
+      app:
+        condition: service_healthy
+    restart: unless-stopped
+    logging: *logging
+
+  app:
+    image: shoplite-app:${SHOPLITE_COMMIT}
+    build:
+      context: ../..
+      dockerfile: src/deploy/app.Dockerfile
+      args:
+        SHOPLITE_COMMIT: ${SHOPLITE_COMMIT}
+    environment:
+      DB_PATH: /data/catalog.db
+    volumes:
+      - data:/data
+    # No ports: only proxy reaches app, on the network backend (REQ-08).
+    networks:
+      - backend
+    healthcheck:
+      test:
+        - CMD
+        - node
+        - -e
+        - "fetch('http://127.0.0.1:3000/health').then((r) => process.exit(r.ok ? 0 : 1), () => process.exit(1))"
+      interval: 5s
+      timeout: 1s
+      retries: 3
+      start_period: 10s
+    restart: unless-stopped
+    logging: *logging
+
+  backup:
+    # The image that app builds. The job is in the same code (Logical view).
+    image: shoplite-app:${SHOPLITE_COMMIT}
+    pull_policy: never
+    command: ["node", "src/deploy/backup.js"]
+    environment:
+      DB_PATH: /data/catalog.db
+      BACKUP_DIR: /backups
+    volumes:
+      # Read-write: a read-only SQLite connection can need the WAL files.
+      - data:/data
+      - backups:/backups
+    networks:
+      - backend
+    depends_on:
+      app:
+        condition: service_healthy
+    restart: unless-stopped
+    logging: *logging
+
+networks:
+  # Published ports of proxy.
+  edge: {}
+  # No route out of the host for app and backup (ADR-03, REQ-21, TH-20).
+  backend:
+    internal: true
+
+volumes:
+  data: {}
+  backups: {}
+  caddy_data: {}
