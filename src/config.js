@@ -38,6 +38,13 @@ function loadConfig(env = process.env) {
   if (dbPath === "") {
     throw new ConfigError("DB_PATH must not be empty");
   }
+  // PBI #62: the daily backup job (REQ-18, REQ-19).
+  const backupDir =
+    env.BACKUP_DIR === undefined ? "backups" : env.BACKUP_DIR.trim();
+  if (backupDir === "") {
+    throw new ConfigError("BACKUP_DIR must not be empty");
+  }
+  const backupKeep = wholeNumber(env, "BACKUP_KEEP", 7, 1, 365);
   // PBI #2: the cart limits (REQ-06, REQ-05, REQ-19).
   const cartValue = (name, fallback) =>
     wholeNumber(env, name, fallback, 1, MAX_CART_VALUE);
@@ -49,6 +56,8 @@ function loadConfig(env = process.env) {
     cartMaxLines: cartValue("CART_MAX_LINES", 50),
     cartTtlDays: cartValue("CART_TTL_DAYS", 30),
     cartSourceTimeoutMs: cartValue("CART_SOURCE_TIMEOUT_MS", 3000),
+    backupDir,
+    backupKeep,
   });
 }
 
