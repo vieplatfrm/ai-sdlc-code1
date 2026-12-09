@@ -1,0 +1,11 @@
+#!/bin/sh
+# Fake docker for the deploy tests (PBI #62, T-06). It logs each call.
+# FAKE_DOCKER_FAIL: a word. The call that has this word as an argument exits 1.
+printf 'SHOPLITE_COMMIT=%s cwd=%s args=%s\n' "${SHOPLITE_COMMIT-}" "$PWD" "$*" >>"$FAKE_LOG"
+for arg in "$@"; do
+  if [ -n "${FAKE_DOCKER_FAIL-}" ] && [ "$arg" = "$FAKE_DOCKER_FAIL" ]; then
+    echo "fake docker: $arg failed" >&2
+    exit 1
+  fi
+done
+exit 0

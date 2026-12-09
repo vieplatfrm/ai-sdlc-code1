@@ -1,0 +1,9 @@
+#!/bin/sh
+# Fake git for the deploy tests (PBI #62, T-06).
+# FAKE_GIT_STATUS: the text of "git status --porcelain". FAKE_GIT_COMMIT: the short commit ID.
+case "$1" in
+  status) [ -n "${FAKE_GIT_STATUS-}" ] && printf '%s\n' "$FAKE_GIT_STATUS"; exit 0 ;;
+  rev-parse) echo "${FAKE_GIT_COMMIT:-abc1234}"; exit 0 ;;
+esac
+echo "fake git: unexpected call: $*" >&2
+exit 2
