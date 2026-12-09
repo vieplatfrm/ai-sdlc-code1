@@ -120,7 +120,8 @@ test("TC-10 prints the commit and sets SHOPLITE_COMMIT on each call", () => {
   const r = deploy();
   assert.match(r.stdout, /^commit abc1234$/m);
   assert.ok(r.calls.length > 0);
-  for (const call of r.calls) assert.ok(call.startsWith("SHOPLITE_COMMIT=abc1234 "));
+  for (const call of r.calls)
+    assert.ok(call.startsWith("SHOPLITE_COMMIT=abc1234 "));
 });
 
 test("TC-15 runs with no demo.env, prints a note, adds no --env-file", () => {
@@ -135,7 +136,8 @@ test("TC-16 adds --env-file to each docker compose call when demo.env exists", (
   assert.equal(r.status, 0, r.stderr);
   assert.equal(r.calls.length, 3);
   const file = path.join(r.home, ".config", "shoplite", "demo.env");
-  for (const call of r.calls) assert.ok(call.includes(`--env-file ${file}`), call);
+  for (const call of r.calls)
+    assert.ok(call.includes(`--env-file ${file}`), call);
 });
 
 test("all calls use the project name shoplite", () => {
