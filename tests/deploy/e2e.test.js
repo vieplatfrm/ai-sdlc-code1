@@ -1,0 +1,295 @@
+// End-to-end tests of the deploy on Docker (PBI #62, T-08).
+// REQ-02 (TC-48 to TC-52), REQ-08 (TC-56), REQ-09 (TC-57, TC-58), REQ-15 (TC-62),
+// REQ-20 (TC-64), REQ-21 (TC-65, TC-66).
+// They deploy the committed code to the host, so they run only when SHOPLITE_E2E=1.
+// They need Docker and the free host ports 80 and 443. They skip with a message otherwise.
+const { test, before, after } = require("node:test");
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const net = require("node:net");
+const os = require("node:os");
+const path = require("node:path");
+const { spawnSync } = require("node:child_process");
+
+const ROOT = path.join(__dirname, "..", "..");
+const COMPOSE = ["compose", "-p", "shoplite", "-f", "src/deploy/compose.yaml"];
+const hasDocker =
+  spawnSync("docker", ["info"], { stdio: "ignore" }).status === 0;
+const skip = !hasDocker
+  ? "Docker is not available: skip the end-to-end test"
+  : !process.env.SHOPLITE_E2E
+    ? "Set SHOPLITE_E2E=1 to run this test"
+    : false;
+const opts = { skip, timeout: 900000 };
+
+const run = (cmd, args, extra = {}) =>
+  spawnSync(cmd, args, { cwd: ROOT, encoding: "utf8", ...extra });
+const commit = () => run("git", ["rev-parse", "--short", "HEAD"]).stdout.trim();
+const compose = (...args) =>
+  run("docker", [...COMPOSE, ...args], {
+    env: { ...process.env, SHOPLITE_COMMIT: commit() },
+  });
+const exec = (service, ...cmd) => compose("exec", "-T", service, ...cmd);
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+function connect(host, port, timeoutMs = 5000) {
+  return new Promise((resolve) => {
+    const socket = net.connect({ host, port });
+    const done = (result) => {
+      socket.destroy();
+      resolve(result);
+    };
+    socket.setTimeout(timeoutMs, () => done("timeout"));
+    socket.on("connect", () => done("accepted"));
+    socket.on("error", (e) => done(e.code));
+  });
+}
+
+async function healthStatus() {
+  const r = await fetch("https://localhost/health").catch(() => null);
+  return r ? r.status : 0;
+}
+
+let deploy;
+
+before(() => {
+  if (skip) return;
+  const start = Date.now();
+  const r = run("sh", ["src/deploy/deploy.sh"], { timeout: 600000 });
+  deploy = { ...r, seconds: (Date.now() - start) / 1000 };
+});
+
+after(() => {
+  // Leave the host as the deploy made it. Stop only what a test stopped.
+  if (!skip) compose("up", "-d", "--wait", "--wait-timeout", "120");
+});
+
+test(
+  "TC-52 deploy on a clean host: 3 services run, app is healthy",
+  opts,
+  () => {
+    assert.equal(deploy.status, 0, deploy.stderr);
+    assert.match(deploy.stdout, new RegExp(`deployed ${commit()}`));
+    assert.ok(deploy.seconds <= 600, `deploy took ${deploy.seconds} s`);
+    const ps = compose("ps", "--format", "json").stdout.trim().split("\n");
+    const rows = ps.map((line) => JSON.parse(line));
+    assert.equal(rows.filter((r) => r.State === "running").length, 3);
+    assert.equal(rows.find((r) => r.Service === "app").Health, "healthy");
+  },
+);
+
+test("TC-49 no high finding in npm audit, Caddy tag is pinned", opts, () => {
+  const audit = run("npm", ["audit", "--omit=dev", "--audit-level=high"]);
+  const offline = /ENOTFOUND|EAI_AGAIN|ECONNREFUSED|network/i.test(
+    audit.stderr,
+  );
+  if (!offline) assert.equal(audit.status, 0, audit.stdout);
+  const proxy = fs.readFileSync(
+    path.join(ROOT, "src/proxy/Dockerfile"),
+    "utf8",
+  );
+  const tags = [...proxy.matchAll(/caddy:(\S+)/g)].map((m) => m[1]);
+  assert.ok(tags.length > 0);
+  for (const tag of tags) assert.match(tag, /^\d+\.\d+\.\d+/, `tag ${tag}`);
+});
+
+test("TC-48 the app image has no secret file and runs as node", opts, () => {
+  const image = `shoplite-app:${commit()}`;
+  const find = run("docker", [
+    "run",
+    "--rm",
+    "--entrypoint",
+    "find",
+    image,
+    "/app",
+    "(",
+    "-name",
+    ".git",
+    "-o",
+    "-name",
+    ".env*",
+    "-o",
+    "-name",
+    "*.db",
+    "-o",
+    "-name",
+    "tests",
+    ")",
+    "-not",
+    "-path",
+    "*/node_modules/*",
+  ]);
+  assert.equal(find.status, 0, find.stderr);
+  assert.equal(find.stdout.trim(), "");
+  const info = JSON.parse(run("docker", ["image", "inspect", image]).stdout)[0];
+  assert.equal(info.Config.User, "node");
+  assert.doesNotMatch(
+    info.Config.Env.join("\n"),
+    /SECRET|PASSWORD|TOKEN|KEY=/i,
+  );
+});
+
+test(
+  "TC-56 the app port is closed and the proxy ports are open",
+  opts,
+  async () => {
+    // The test host is the client here. From another host, run it with SHOPLITE_HOST.
+    const host = process.env.SHOPLITE_HOST || "127.0.0.1";
+    assert.equal(await connect(host, 80), "accepted");
+    assert.equal(await connect(host, 443), "accepted");
+    assert.equal(await connect(host, 3000), "ECONNREFUSED");
+  },
+);
+
+test(
+  "TC-62 the smoke command rejects the certificate of example.org",
+  opts,
+  () => {
+    // Map example.org to this host with a preload file, as TC-29 does for a local server.
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "smoke-map-"));
+    const preload = path.join(dir, "map.cjs");
+    fs.writeFileSync(
+      preload,
+      `const dns = require("node:dns");
+const real = dns.lookup;
+dns.lookup = (host, o, cb) => {
+  if (typeof o === "function") { cb = o; o = {}; }
+  if (host !== "example.org") return real(host, o, cb);
+  return o.all ? cb(null, [{ address: "127.0.0.1", family: 4 }]) : cb(null, "127.0.0.1", 4);
+};
+`,
+    );
+    const r = run("node", ["-r", preload, "src/deploy/smoke.js"], {
+      env: { ...process.env, SMOKE_BASE_URL: "https://example.org" },
+      timeout: 60000,
+    });
+    assert.equal(r.status, 1, r.stdout);
+    assert.match(r.stdout, /FAIL health: .*(certificate|self-signed|issuer)/i);
+  },
+);
+
+test("TC-64 no secret finding, /data belongs to node", opts, (t) => {
+  assert.equal(exec("app", "stat", "-c", "%U", "/data").stdout.trim(), "node");
+  const found = run("gitleaks", ["version"]);
+  if (found.error) {
+    // Open question Q1 of the test spec, default A: gitleaks on the demo host.
+    t.diagnostic("gitleaks is not installed: the secret scan did not run");
+    return;
+  }
+  const history = run("gitleaks", ["git", ".", "--no-banner"]);
+  assert.equal(history.status, 0, history.stdout + history.stderr);
+  const logs = compose("logs", "--no-color").stdout;
+  const scan = run("gitleaks", ["stdin", "--no-banner"], { input: logs });
+  assert.equal(scan.status, 0, scan.stdout + scan.stderr);
+});
+
+test("TC-65 app and backup cannot reach an outside host", opts, () => {
+  const script =
+    "const s=require('net').connect({host:process.argv[1],port:443});" +
+    "s.setTimeout(4000,()=>process.exit(1));" +
+    "s.on('connect',()=>process.exit(0));s.on('error',()=>process.exit(1));";
+  for (const service of ["app", "backup"]) {
+    for (const host of ["example.org", "1.1.1.1"]) {
+      const start = Date.now();
+      const r = exec(service, "node", "-e", script, host);
+      assert.notEqual(r.status, 0, `${service} reached ${host}`);
+      assert.ok(Date.now() - start <= 15000, `${service} ${host} was slow`);
+    }
+  }
+});
+
+// Remote addresses in /proc/net/tcp and tcp6 that are not private or loopback.
+function outsideAddresses(table, v6) {
+  const found = [];
+  for (const line of table.split("\n").slice(1)) {
+    const remote = line.trim().split(/\s+/)[2];
+    if (!remote) continue;
+    const hex = remote.split(":")[0];
+    let ip;
+    if (!v6) {
+      ip = hex
+        .match(/../g)
+        .reverse()
+        .map((h) => parseInt(h, 16));
+    } else {
+      // Accept the zero address and ::1. Check IPv4-mapped addresses below.
+      if (/^0+$/.test(hex) || hex === "00000000000000000000000001000000") {
+        continue;
+      }
+      if (!/^0{16}FFFF0000/i.test(hex)) {
+        found.push(hex);
+        continue;
+      }
+      ip = hex
+        .slice(24)
+        .match(/../g)
+        .reverse()
+        .map((h) => parseInt(h, 16));
+    }
+    const [a, b] = ip;
+    const ok =
+      ip.every((n) => n === 0) ||
+      a === 127 ||
+      a === 10 ||
+      (a === 172 && b >= 16 && b <= 31) ||
+      (a === 192 && b === 168);
+    if (!ok) found.push(ip.join("."));
+  }
+  return found;
+}
+
+test(
+  "TC-66 no connection to an outside host during a smoke run",
+  opts,
+  async () => {
+    const services = ["app", "backup", "proxy"];
+    const seen = [];
+    let running = true;
+    const sampler = (async () => {
+      while (running) {
+        for (const s of services) {
+          for (const [file, v6] of [
+            ["tcp", false],
+            ["tcp6", true],
+          ]) {
+            const r = exec(s, "cat", `/proc/net/${file}`);
+            if (r.status === 0) seen.push(...outsideAddresses(r.stdout, v6));
+          }
+        }
+        await sleep(500);
+      }
+    })();
+    const smoke = spawnSync("node", ["src/deploy/smoke.js"], {
+      cwd: ROOT,
+      encoding: "utf8",
+      timeout: 60000,
+    });
+    running = false;
+    await sampler;
+    assert.equal(smoke.status, 0, smoke.stdout);
+    assert.deepEqual(seen, []);
+  },
+);
+
+test(
+  "TC-57 the app starts again after the process is killed",
+  opts,
+  async () => {
+    const id = compose("ps", "-q", "app").stdout.trim();
+    assert.equal(run("docker", ["kill", "--signal", "KILL", id]).status, 0);
+    const end = Date.now() + 60000;
+    let status = 0;
+    while (Date.now() < end && status !== 200) {
+      await sleep(2000);
+      status = await healthStatus();
+    }
+    assert.equal(status, 200);
+  },
+);
+
+test("TC-58 a stopped app stays stopped", opts, async () => {
+  assert.equal(compose("stop", "app").status, 0);
+  await sleep(90000);
+  const state = compose("ps", "--all", "--format", "json", "app").stdout;
+  assert.match(state, /"State":"exited"/);
+});
