@@ -18,7 +18,7 @@ instructions:
   extra_write_paths:
     - package.json
     - package-lock.json
-    - README.md   # T-08 of the Foundation PBI (#62) adds the deploy section; the plan names it
+    - README.md # T-08 of the Foundation PBI (#62) adds the deploy section; the plan names it
   coding:
     - javascript
   testing:
