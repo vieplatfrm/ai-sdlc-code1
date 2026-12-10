@@ -2,7 +2,11 @@
 const { test } = require("node:test");
 const assert = require("node:assert/strict");
 const http = require("node:http");
+const https = require("node:https");
+const fs = require("node:fs");
+const os = require("node:os");
 const path = require("node:path");
+const { spawn, execFileSync } = require("node:child_process");
 
 const SMOKE = path.join(__dirname, "../../src/deploy/smoke.js");
 const smoke = require(SMOKE);
@@ -188,6 +192,178 @@ test("TC-24: a server that never answers ends at the request limit", async () =>
   assert.equal(lines.length, 5);
   assert.ok(lines.every((l) => l.startsWith("FAIL")));
   assert.equal(code, 1);
+});
+
+// A temporary HOME. `file` is the text of its host file, if there is one.
+function tempHome(t, file) {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), "home-"));
+  t.after(() => fs.rmSync(home, { recursive: true, force: true }));
+  if (file !== undefined) {
+    const dir = path.join(home, ".config", "shoplite");
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(path.join(dir, "demo.env"), file);
+  }
+  return home;
+}
+
+const FILE = [
+  "# host values",
+  "HTTP_PORT=8080 # moved",
+  'export HTTPS_PORT="8443"',
+  "",
+].join("\r\n");
+
+const PORTS = [
+  [
+    "the environment wins over the file",
+    FILE,
+    { HTTP_PORT: "9080", HTTPS_PORT: "9443" },
+    { http: "9080", https: "9443" },
+  ],
+  ["file only", FILE, {}, { http: "8080", https: "8443" }],
+  [
+    "single quotes, and the last line wins",
+    "HTTP_PORT=1\nHTTP_PORT='8081'\n#HTTPS_PORT=2\n",
+    {},
+    { http: "8081", https: "443" },
+  ],
+  ["no file", undefined, {}, { http: "80", https: "443" }],
+  [
+    "an empty environment value gives the default, as in Compose",
+    FILE,
+    { HTTP_PORT: "", HTTPS_PORT: "" },
+    { http: "80", https: "443" },
+  ],
+];
+
+for (const [label, file, values, want] of PORTS) {
+  test(`TC-70: ports, ${label}`, (t) => {
+    const HOME = tempHome(t, file);
+    assert.deepEqual(smoke.hostPorts({ HOME, ...values }), want);
+  });
+}
+
+test("TC-70: a value that is not a port number is an error", (t) => {
+  const HOME = tempHome(t);
+  assert.throws(
+    () => smoke.hostPorts({ HOME, HTTPS_PORT: "abc" }),
+    /HTTPS_PORT is not a port number/,
+  );
+});
+
+// A self-signed certificate for localhost, or null when openssl is not there.
+function selfSigned(dir) {
+  const key = path.join(dir, "k.pem");
+  const cert = path.join(dir, "c.pem");
+  const args = "req -x509 -newkey rsa:2048 -nodes -days 1 -subj /CN=localhost";
+  try {
+    execFileSync(
+      "openssl",
+      [...args.split(" "), "-keyout", key, "-out", cert],
+      { stdio: "ignore" },
+    );
+  } catch {
+    return null;
+  }
+  return { key: fs.readFileSync(key), cert: fs.readFileSync(cert) };
+}
+
+// Close the servers after the test.
+function closeAfter(t, ...servers) {
+  t.after(() => {
+    for (const server of servers) {
+      server.closeAllConnections();
+      server.close();
+    }
+  });
+}
+
+// A server that redirects each request to `location`.
+function redirector(location, seen = []) {
+  return http.createServer((req, res) => {
+    seen.push(req.url);
+    res.writeHead(308, { location });
+    res.end();
+  });
+}
+
+// Run the command itself, with only HOME and PATH. Gives { code, stdout }.
+function command(HOME) {
+  const child = spawn(process.execPath, [SMOKE], {
+    env: { HOME, PATH: path.dirname(process.execPath) },
+    timeout: 40000,
+  });
+  let stdout = "";
+  child.stdout.on("data", (c) => (stdout += c));
+  return new Promise((resolve) =>
+    child.on("close", (code) => resolve({ code, stdout })),
+  );
+}
+
+test("TC-71: the command calls the ports of the host file (F-01)", async (t) => {
+  const pair = selfSigned(tempHome(t));
+  if (!pair) return t.skip("openssl is not available");
+  const app = https.createServer(pair, shop().listeners("request")[0]);
+  const appPort = await listen(app);
+  const redirect = redirector(`https://localhost:${appPort}/`);
+  const redirectPort = await listen(redirect);
+  closeAfter(t, app, redirect);
+  const file = `HTTP_PORT=${redirectPort}\nHTTPS_PORT=${appPort}\n`;
+  const { code, stdout } = await command(tempHome(t, file));
+  assert.equal(stdout, NAMES.map((n) => `PASS ${n}\n`).join(""));
+  assert.equal(code, 0);
+});
+
+const LOCATION_PORTS = [
+  ["8443", ":8443", true],
+  ["8443", "", false],
+  ["8443", ":443", false],
+  ["443", "", true],
+  ["443", ":443", true],
+  ["443", ":8443", false],
+];
+
+for (const [publicPort, suffix, pass] of LOCATION_PORTS) {
+  const label = `public ${publicPort}, location port "${suffix}"`;
+  test(`TC-72: ${label} ${pass ? "passes" : "fails"}`, async (t) => {
+    const redirect = redirector(`https://localhost${suffix}/`);
+    const port = await listen(redirect);
+    closeAfter(t, redirect);
+    const lines = [];
+    const code = await smoke.run({
+      env: { HOME: tempHome(t), HTTPS_PORT: publicPort },
+      httpUrl: `http://127.0.0.1:${port}/`,
+      checks: smoke.checks.filter((c) => c.name === "redirect"),
+      out: (l) => lines.push(l),
+    });
+    assert.match(lines[0], pass ? /^PASS redirect$/ : /^FAIL redirect: /);
+    assert.equal(code, pass ? 0 : 1);
+  });
+}
+
+test("TC-73: SMOKE_BASE_URL replaces HTTPS, redirect uses HTTP_PORT", async (t) => {
+  const app = shop();
+  const appPort = await listen(app);
+  const seen = [];
+  const redirect = redirector(`https://127.0.0.1:${appPort}/`, seen);
+  const redirectPort = await listen(redirect);
+  closeAfter(t, app, redirect);
+  const lines = [];
+  const code = await smoke.run({
+    env: {
+      HOME: tempHome(t),
+      SMOKE_BASE_URL: `http://127.0.0.1:${appPort}`,
+      HTTP_PORT: String(redirectPort),
+      HTTPS_PORT: "1",
+    },
+    out: (l) => lines.push(l),
+  });
+  assert.deepEqual(
+    lines,
+    NAMES.map((n) => `PASS ${n}`),
+  );
+  assert.deepEqual(seen, ["/"]);
+  assert.equal(code, 0);
 });
 
 test("TC-25: the run stops at the total limit", async () => {
