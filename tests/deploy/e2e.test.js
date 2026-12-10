@@ -1,8 +1,9 @@
-// End-to-end tests of the deploy on Docker (PBI #62, T-08).
-// REQ-02 (TC-48 to TC-52), REQ-08 (TC-56), REQ-09 (TC-57, TC-58), REQ-15 (TC-62),
+// End-to-end tests of the deploy on Docker (PBI #62, T-08, T-11).
+// REQ-02 (TC-48 to TC-52, TC-75), REQ-08 (TC-56), REQ-09 (TC-57, TC-58), REQ-15 (TC-62),
 // REQ-20 (TC-64), REQ-21 (TC-65, TC-66).
 // They deploy the committed code to the host, so they run only when SHOPLITE_E2E=1.
-// They need Docker and the free host ports 80 and 443. They skip with a message otherwise.
+// They need Docker and 2 free host ports for the proxy: 80 and 443, or the values of
+// HTTP_PORT and HTTPS_PORT. They skip with a message when Docker is not there.
 const { test, before, after } = require("node:test");
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
@@ -10,9 +11,11 @@ const net = require("node:net");
 const os = require("node:os");
 const path = require("node:path");
 const { spawnSync } = require("node:child_process");
+const { get } = require("../../src/deploy/smoke.js");
+const { hostSetup } = require("./host");
 
 const ROOT = path.join(__dirname, "..", "..");
-const COMPOSE = ["compose", "-p", "shoplite", "-f", "src/deploy/compose.yaml"];
+const { composeArgs, ports } = hostSetup();
 const hasDocker =
   spawnSync("docker", ["info"], { stdio: "ignore" }).status === 0;
 const skip = !hasDocker
@@ -26,7 +29,7 @@ const run = (cmd, args, extra = {}) =>
   spawnSync(cmd, args, { cwd: ROOT, encoding: "utf8", ...extra });
 const commit = () => run("git", ["rev-parse", "--short", "HEAD"]).stdout.trim();
 const compose = (...args) =>
-  run("docker", [...COMPOSE, ...args], {
+  run("docker", [...composeArgs, ...args], {
     env: { ...process.env, SHOPLITE_COMMIT: commit() },
   });
 const exec = (service, ...cmd) => compose("exec", "-T", service, ...cmd);
@@ -46,7 +49,9 @@ function connect(host, port, timeoutMs = 5000) {
 }
 
 async function healthStatus() {
-  const r = await fetch("https://localhost/health").catch(() => null);
+  // Not fetch: it rejects the local certificate of the proxy.
+  const url = `https://localhost:${ports.https}/health`;
+  const r = await get(url).catch(() => null);
   return r ? r.status : 0;
 }
 
@@ -75,6 +80,37 @@ test(
     const rows = ps.map((line) => JSON.parse(line));
     assert.equal(rows.filter((r) => r.State === "running").length, 3);
     assert.equal(rows.find((r) => r.Service === "app").Health, "healthy");
+  },
+);
+
+test(
+  "TC-75 moved ports: deploy and smoke pass, the other service stays (F-01)",
+  opts,
+  async (t) => {
+    if (ports.http === "80" || ports.https === "443") {
+      return t.skip("The host does not move both proxy ports");
+    }
+    assert.equal(deploy.status, 0, deploy.stderr);
+    // The smoke command must find the ports in the host file by itself.
+    const env = { ...process.env };
+    delete env.HTTP_PORT;
+    delete env.HTTPS_PORT;
+    const smoke = run("node", ["src/deploy/smoke.js"], {
+      env,
+      timeout: 60000,
+    });
+    assert.equal(smoke.status, 0, smoke.stdout);
+    assert.equal(smoke.stdout.match(/^PASS /gm).length, 5);
+    const up = compose("ps", "--services", "--filter", "status=running");
+    assert.deepEqual(up.stdout.trim().split("\n").sort(), [
+      "app",
+      "backup",
+      "proxy",
+    ]);
+    // TC-56 shows that ShopLite does not publish 80 or 443 here.
+    // So an answer on these ports comes from the other service.
+    assert.equal(await connect("127.0.0.1", 80), "accepted");
+    assert.equal(await connect("127.0.0.1", 443), "accepted");
   },
 );
 
@@ -132,12 +168,30 @@ test("TC-48 the app image has no secret file and runs as node", opts, () => {
 test(
   "TC-56 the app port is closed and the proxy ports are open",
   opts,
-  async () => {
+  async (t) => {
     // The test host is the client here. From another host, run it with SHOPLITE_HOST.
     const host = process.env.SHOPLITE_HOST || "127.0.0.1";
-    assert.equal(await connect(host, 80), "accepted");
-    assert.equal(await connect(host, 443), "accepted");
+    assert.equal(await connect(host, Number(ports.http)), "accepted");
+    assert.equal(await connect(host, Number(ports.https)), "accepted");
     assert.equal(await connect(host, 3000), "ECONNREFUSED");
+    // Only proxy publishes ports, and only these 2 (TH-17).
+    const ps = compose("ps", "--format", "json").stdout.trim().split("\n");
+    const published = ps
+      .map((line) => JSON.parse(line))
+      .flatMap((row) =>
+        (row.Publishers || [])
+          .filter((p) => p.PublishedPort > 0)
+          .map((p) => `${row.Service}:${p.PublishedPort}`),
+      );
+    assert.deepEqual(
+      [...new Set(published)].sort(),
+      [`proxy:${ports.http}`, `proxy:${ports.https}`].sort(),
+    );
+    if (ports.http !== "80" || ports.https !== "443") {
+      t.diagnostic(
+        `deviation from REQ-08: proxy publishes ${ports.http} and ${ports.https} (plan Q3)`,
+      );
+    }
   },
 );
 
@@ -160,7 +214,10 @@ dns.lookup = (host, o, cb) => {
 `,
     );
     const r = run("node", ["-r", preload, "src/deploy/smoke.js"], {
-      env: { ...process.env, SMOKE_BASE_URL: "https://example.org" },
+      env: {
+        ...process.env,
+        SMOKE_BASE_URL: `https://example.org:${ports.https}`,
+      },
       timeout: 60000,
     });
     assert.equal(r.status, 1, r.stdout);
