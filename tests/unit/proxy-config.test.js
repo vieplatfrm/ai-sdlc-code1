@@ -25,9 +25,16 @@ test("REQ-17: the Caddy build pins Caddy and the rate limit plugin", () => {
 
 test("the site is HTTPS only, with HSTS for 1 year (TH-05, TH-06)", () => {
   const file = read("Caddyfile");
-  assert.match(file, /^https:\/\/\{\$SITE_ADDRESS:localhost\} \{$/m);
+  assert.match(file, /^https:\/\/\{\$SITE_ADDRESS:localhost\}\S* \{$/m);
   assert.match(file, /Strict-Transport-Security "max-age=31536000"/);
   assert.doesNotMatch(file, /auto_https|http:\/\//);
+});
+
+test("PBI 62 TC-68 REQ-08: the site address ends with the public HTTPS port", () => {
+  assert.match(
+    read("Caddyfile"),
+    /^https:\/\/\{\$SITE_ADDRESS:localhost\}:\{\$PUBLIC_HTTPS_PORT:443\} \{$/m,
+  );
 });
 
 test("the rate limit key is the address of the client (TH-04)", () => {
