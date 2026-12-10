@@ -221,7 +221,12 @@ dns.lookup = (host, o, cb) => {
       timeout: 60000,
     });
     assert.equal(r.status, 1, r.stdout);
-    assert.match(r.stdout, /FAIL health: .*(certificate|self-signed|issuer)/i);
+    // The proxy has no certificate for this name, so it can end the handshake
+    // with a TLS alert. TC-29 proves that smoke rejects a bad certificate.
+    assert.match(
+      r.stdout,
+      /FAIL health: .*(certificate|self-signed|issuer|tlsv1 alert)/i,
+    );
   },
 );
 
@@ -332,8 +337,14 @@ test(
   "TC-57 the app starts again after the process is killed",
   opts,
   async () => {
+    // Not `docker kill`: Docker then does not start the container again.
     const id = compose("ps", "-q", "app").stdout.trim();
-    assert.equal(run("docker", ["kill", "--signal", "KILL", id]).status, 0);
+    const inspect = run("docker", ["inspect", "-f", "{{.State.Pid}}", id]);
+    const pid = Number(inspect.stdout);
+    // PID 0 means "not running". `kill -9 0` would stop the test itself.
+    assert.ok(pid > 1, `no host PID for app: ${inspect.stdout}`);
+    const kill = run("sudo", ["-n", "kill", "-9", String(pid)]);
+    assert.equal(kill.status, 0, `run "sudo -v" first: ${kill.stderr}`);
     const end = Date.now() + 60000;
     let status = 0;
     while (Date.now() < end && status !== 200) {
