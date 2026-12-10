@@ -1,9 +1,12 @@
 // The smoke command of the deployment base (PBI #62, REQ-11 to REQ-15).
 // It loads only Node.js built-in modules (REQ-14).
 // Run: node src/deploy/smoke.js. Env SMOKE_BASE_URL (default https://localhost).
+// HTTP_PORT and HTTPS_PORT: the proxy ports (default 80 and 443).
 "use strict";
+const fs = require("node:fs");
 const http = require("node:http");
 const https = require("node:https");
+const path = require("node:path");
 
 const REQUEST_MS = 5000;
 const TOTAL_MS = 30000;
@@ -51,12 +54,48 @@ function parseJson(body, what) {
   }
 }
 
-// A redirect is good when it is 301 or 308 to https on the same host.
-function redirectOk(status, location, hostname) {
+// The values of the host file that deploy.sh gives to Compose.
+// It reads comments, quotes and "export" as Compose does.
+function hostFile(home) {
+  const file = path.join(home || "", ".config", "shoplite", "demo.env");
+  const values = {};
+  if (!home || !fs.existsSync(file)) return values;
+  for (const line of fs.readFileSync(file, "utf8").split(/\r?\n/)) {
+    const match = line.match(/^\s*(?:export\s+)?(\w+)\s*=\s*(.*)$/);
+    if (!match) continue;
+    const [, name, rest] = match;
+    const quoted = rest.match(/^(["'])(.*?)\1/);
+    values[name] = quoted ? quoted[2] : rest.replace(/\s+#.*$/, "").trim();
+  }
+  return values;
+}
+
+// The proxy ports with the Compose rule: the environment, then the host file,
+// then the default. An empty value gives the default.
+function hostPorts(env = process.env) {
+  const file = hostFile(env.HOME);
+  const port = (name, fallback) => {
+    const value = (env[name] ?? file[name]) || fallback;
+    expect(/^\d+$/.test(value), `${name} is not a port number: ${value}`);
+    return value;
+  };
+  return {
+    http: port("HTTP_PORT", "80"),
+    https: port("HTTPS_PORT", "443"),
+  };
+}
+
+// A redirect is good when it is 301 or 308 to https on the same host and port.
+function redirectOk(status, location, hostname, port = "") {
   if (status !== 301 && status !== 308) return false;
   try {
     const target = new URL(location);
-    return target.protocol === "https:" && target.hostname === hostname;
+    return (
+      target.protocol === "https:" &&
+      target.hostname === hostname &&
+      // URL drops the default port, so an empty port means 443.
+      (target.port || "443") === (port || "443")
+    );
   } catch {
     return false;
   }
@@ -94,11 +133,11 @@ const checks = [
   },
   {
     name: "redirect",
-    async fn({ httpUrl, fetch, hostname }) {
+    async fn({ httpUrl, fetch, hostname, port }) {
       const res = await fetch(httpUrl);
       const location = res.headers.location;
       expect(
-        redirectOk(res.status, location, hostname),
+        redirectOk(res.status, location, hostname, port),
         `status ${res.status}, location ${location}`,
       );
     },
@@ -120,18 +159,19 @@ const checks = [
 // Run all checks in order. Print one line for each. Give the exit code.
 async function run(options = {}) {
   const {
-    baseUrl = process.env.SMOKE_BASE_URL || "https://localhost",
+    env = process.env,
     requestMs = REQUEST_MS,
     totalMs = TOTAL_MS,
     requestOptions = {},
     out = console.log,
   } = options;
   const list = options.checks || checks;
+  let baseUrl = options.baseUrl || env.SMOKE_BASE_URL;
+  if (!baseUrl) baseUrl = `https://localhost:${hostPorts(env).https}`;
   const base = new URL(baseUrl);
-  const httpBase = new URL(baseUrl);
-  httpBase.protocol = "http:";
-  httpBase.port = "";
-  const httpUrl = options.httpUrl || httpBase.origin + "/";
+  // SMOKE_BASE_URL replaces only the HTTPS address, not the HTTP port.
+  const httpUrl =
+    options.httpUrl || `http://${base.hostname}:${hostPorts(env).http}/`;
   const deadline = Date.now() + totalMs;
   const stop = new AbortController();
   const timer = setTimeout(() => stop.abort(), totalMs);
@@ -146,6 +186,7 @@ async function run(options = {}) {
     httpUrl,
     fetch,
     hostname: base.hostname,
+    port: base.port,
   };
 
   let failed = 0;
@@ -177,8 +218,14 @@ async function run(options = {}) {
   return failed === 0 ? 0 : 1;
 }
 
-module.exports = { checks, get, redirectOk, run, tlsOptions };
+module.exports = { checks, get, hostPorts, redirectOk, run, tlsOptions };
 
 if (require.main === module) {
-  run().then((code) => process.exit(code));
+  run().then(
+    (code) => process.exit(code),
+    (error) => {
+      console.error(`error: ${error.message}`);
+      process.exit(1);
+    },
+  );
 }
