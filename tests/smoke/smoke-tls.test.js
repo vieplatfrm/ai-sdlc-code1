@@ -39,8 +39,9 @@ test("TC-27: smoke.js runs alone in a folder with no node_modules", () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "smoke-"));
   const copy = path.join(dir, "smoke.js");
   fs.copyFileSync(SMOKE, copy);
+  // A temporary HOME and no port variables: the host values do not apply.
   const result = spawnSync(process.execPath, [copy], {
-    env: { ...process.env, SMOKE_BASE_URL: "http://127.0.0.1:1" },
+    env: { HOME: dir, SMOKE_BASE_URL: "http://127.0.0.1:1" },
     encoding: "utf8",
     timeout: 20000,
   });
