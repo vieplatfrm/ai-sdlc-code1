@@ -111,12 +111,18 @@ test("proxy: upstream app:3000, site address from the host, caddy_data volume", 
   assert.ok(proxy.volumes.includes("caddy_data:/data"));
 });
 
-test("TC-17 REQ-08: only proxy publishes ports, exactly 80 and 443 (TH-17)", () => {
+// The Compose rule for ${NAME:-default}: use the default when unset or empty.
+const published = (vars) =>
+  compose().services.proxy.ports.map((port) =>
+    port.replace(
+      /\$\{(\w+):-([^}]*)\}/g,
+      (_, name, fallback) => vars[name] || fallback,
+    ),
+  );
+
+test("TC-17 REQ-08: only proxy publishes ports, 80 and 443 by default (TH-17)", () => {
   const { services } = compose();
-  assert.deepEqual(services.proxy.ports.map(String).sort(), [
-    "443:443",
-    "80:80",
-  ]);
+  assert.deepEqual(published({}), ["80:80", "443:443"]);
   for (const name of ["app", "backup"]) {
     assert.equal(services[name].ports, undefined, `${name} has no ports`);
     assert.equal(services[name].expose, undefined, `${name} has no expose`);
@@ -124,6 +130,26 @@ test("TC-17 REQ-08: only proxy publishes ports, exactly 80 and 443 (TH-17)", () 
   for (const name of SERVICES) {
     assert.equal(services[name].network_mode, undefined, `${name} network`);
   }
+});
+
+// F-01: the demo host can move the 2 ports when another service holds them.
+for (const [vars, expected] of [
+  [{ HTTP_PORT: "8080", HTTPS_PORT: "8443" }, ["8080:80", "8443:8443"]],
+  [{ HTTP_PORT: "8080" }, ["8080:80", "443:443"]],
+  [{ HTTPS_PORT: "8443" }, ["80:80", "8443:8443"]],
+  [{ HTTP_PORT: "", HTTPS_PORT: "" }, ["80:80", "443:443"]],
+]) {
+  test(`TC-67 REQ-08: published ports follow ${JSON.stringify(vars)}`, () => {
+    assert.deepEqual(published(vars), expected);
+  });
+}
+
+test("TC-68 REQ-08: proxy gets the public HTTPS port under its own name", () => {
+  const values = environment(compose().services.proxy);
+  assert.equal(values.PUBLIC_HTTPS_PORT, "${HTTPS_PORT:-443}");
+  // The Caddyfile uses these 2 names for the ports inside the container.
+  assert.equal(values.HTTPS_PORT, undefined);
+  assert.equal(values.HTTP_PORT, undefined);
 });
 
 test("TC-18 REQ-09: restart unless-stopped on all 3 services", () => {

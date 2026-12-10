@@ -1,4 +1,4 @@
-// TC-57..TC-59: Caddy and the real app process.
+// TC-57..TC-59 and PBI 62 TC-69: Caddy and the real app process.
 // Needs Linux with Docker: the proxy container uses the host network.
 // Each test uses its own loopback address, so each has its own rate limit.
 const { test, before, after } = require("node:test");
@@ -18,11 +18,14 @@ const { addProduct } = require("../unit/catalog-db");
 const SRC = path.join(__dirname, "..", "..", "src");
 const IMAGE = "shoplite-caddy:test";
 const NAME = `shoplite-proxy-test-${process.pid}`;
+// A second proxy: its public HTTPS port differs from https_port (TC-69).
+const MOVED = `${NAME}-moved`;
 const LIMIT = 5;
 const ROOT_CERT = "/data/caddy/pki/authorities/local/root.crt";
 
 let dir;
 let app;
+let appPort;
 let httpPort;
 let httpsPort;
 let ca;
@@ -83,14 +86,31 @@ async function stopApp() {
   await once(app, "exit");
 }
 
+// Start a proxy on the host network with these port settings.
+function runProxy(name, ports) {
+  const settings = {
+    ...ports,
+    APP_UPSTREAM: `127.0.0.1:${appPort}`,
+    RATE_LIMIT_EVENTS: LIMIT,
+  };
+  docker(
+    "run",
+    "--detach",
+    "--name",
+    name,
+    "--network",
+    "host",
+    ...Object.entries(settings).flatMap(([k, v]) => ["--env", `${k}=${v}`]),
+    IMAGE,
+  );
+}
+
 // The proxy makes its certificate at start. Try until a request works.
-async function waitForProxy() {
+async function waitFor(request) {
   const end = Date.now() + 30000;
   for (;;) {
     try {
-      ca = docker("exec", NAME, "cat", ROOT_CERT);
-      await get("127.0.0.10", "/health");
-      return;
+      return await request();
     } catch (err) {
       if (Date.now() > end) throw err;
       await sleep(500);
@@ -102,33 +122,25 @@ before(
   async () => {
     docker("build", "--tag", IMAGE, path.join(SRC, "proxy"));
     dir = fs.mkdtempSync(path.join(os.tmpdir(), "shoplite-proxy-"));
-    const appPort = await startApp();
+    appPort = await startApp();
     httpPort = await freePort();
     httpsPort = await freePort();
-    const env = {
+    runProxy(NAME, {
       HTTP_PORT: httpPort,
       HTTPS_PORT: httpsPort,
-      APP_UPSTREAM: `127.0.0.1:${appPort}`,
-      RATE_LIMIT_EVENTS: LIMIT,
-    };
-    docker(
-      "run",
-      "--detach",
-      "--name",
-      NAME,
-      "--network",
-      "host",
-      ...Object.entries(env).flatMap(([k, v]) => ["--env", `${k}=${v}`]),
-      IMAGE,
-    );
-    await waitForProxy();
+      PUBLIC_HTTPS_PORT: httpsPort,
+    });
+    await waitFor(() => {
+      ca = docker("exec", NAME, "cat", ROOT_CERT);
+      return get("127.0.0.10", "/health");
+    });
   },
   { timeout: 600000 },
 );
 
 after(async () => {
   try {
-    docker("rm", "--force", "--volumes", NAME);
+    docker("rm", "--force", "--volumes", NAME, MOVED);
   } finally {
     await stopApp();
     if (dir) fs.rmSync(dir, { recursive: true, force: true });
@@ -153,6 +165,36 @@ test("TC-58: HTTPS answers have the HSTS header (TH-06)", async () => {
   const res = await get("127.0.0.2");
   assert.equal(res.statusCode, 200);
   assert.equal(res.headers["strict-transport-security"], "max-age=31536000");
+});
+
+test("PBI 62 TC-69 REQ-08: the redirect names the public HTTPS port", async () => {
+  const ports = {
+    HTTP_PORT: await freePort(),
+    HTTPS_PORT: await freePort(),
+    PUBLIC_HTTPS_PORT: await freePort(),
+  };
+  const port = ports.PUBLIC_HTTPS_PORT;
+  runProxy(MOVED, ports);
+
+  const answer = await waitFor(() =>
+    send(https, {
+      port,
+      path: "/health",
+      servername: "localhost",
+      ca: docker("exec", MOVED, "cat", ROOT_CERT),
+      headers: { host: `localhost:${port}` },
+    }),
+  );
+  assert.equal(answer.statusCode, 200);
+
+  // A client names the published HTTP port, which Caddy does not know.
+  const redirect = await send(http, {
+    port: ports.HTTP_PORT,
+    path: "/",
+    headers: { host: "localhost:8080" },
+  });
+  assert.ok([301, 308].includes(redirect.statusCode));
+  assert.equal(redirect.headers.location, `https://localhost:${port}/`);
 });
 
 test("TC-59: 1 client above the limit gets 429, others get 200 (TH-04)", async () => {
