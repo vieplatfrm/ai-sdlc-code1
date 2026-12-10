@@ -19,12 +19,15 @@ services:
       labels:
         org.opencontainers.image.revision: ${SHOPLITE_COMMIT}
     # The only published ports of the project (REQ-08, TH-17).
+    # The HTTPS port is the same inside and outside: Caddy listens on it.
     ports:
-      - "80:80"
-      - "443:443"
+      - "${HTTP_PORT:-80}:80"
+      - "${HTTPS_PORT:-443}:${HTTPS_PORT:-443}"
     environment:
       APP_UPSTREAM: app:3000
       SITE_ADDRESS: ${SITE_ADDRESS:-localhost}
+      # Not HTTPS_PORT: the Caddyfile uses that name for https_port.
+      PUBLIC_HTTPS_PORT: ${HTTPS_PORT:-443}
     volumes:
       # The local certificate authority of Caddy stays across deploys.
       - caddy_data:/data
