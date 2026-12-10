@@ -1,6 +1,7 @@
 # Reverse proxy of ShopLite (T-09). Build it with the Dockerfile in this folder.
 # SITE_ADDRESS: the public host name. Caddy gets a trusted certificate for it.
 #   The default "localhost" gets a local certificate, for tests only.
+# PUBLIC_HTTPS_PORT: the HTTPS port that clients use. The redirect names it.
 # APP_UPSTREAM: host and port of the app.
 # RATE_LIMIT_EVENTS, RATE_LIMIT_WINDOW: requests for each client IP.
 {
@@ -10,7 +11,7 @@
 }
 
 # An https address: Caddy also redirects HTTP to HTTPS (TH-05).
-https://{$SITE_ADDRESS:localhost} {
+https://{$SITE_ADDRESS:localhost}:{$PUBLIC_HTTPS_PORT:443} {
 	# Also on 429 and 502 answers (TH-06).
 	header Strict-Transport-Security "max-age=31536000"
 
