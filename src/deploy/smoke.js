@@ -119,9 +119,9 @@ const checks = [
       const res = await fetch(url("/api/products"));
       expect(res.status === 200, `status ${res.status}`);
       const data = parseJson(res.body, "body");
-      const items = Array.isArray(data) ? data : data.items;
-      expect(Array.isArray(items), "no item list");
-      expect(items.length >= 1, "0 products");
+      const products = data.products;
+      expect(Array.isArray(products), "no product list");
+      expect(products.length >= 1, "0 products");
     },
   },
   {

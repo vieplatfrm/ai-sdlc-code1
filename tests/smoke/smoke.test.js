@@ -18,7 +18,7 @@ const NAMES = ["health", "products", "cart page", "redirect", "thin page"];
 function shop(over = {}) {
   const routes = {
     "/health": [200, JSON.stringify({ status: "ok" })],
-    "/api/products": [200, JSON.stringify({ items: [{ id: 1 }] })],
+    "/api/products": [200, JSON.stringify({ products: [{ id: 1 }] })],
     "/cart": [200, "<h1>Cart</h1>"],
     "/foundation": [200, PAGE],
     ...over,
@@ -89,7 +89,7 @@ test("TC-20: a new check adds one line", async () => {
 
 test("TC-21: 0 products fails only products", async () => {
   const { lines, code } = await runWith({
-    "/api/products": [200, JSON.stringify({ items: [] })],
+    "/api/products": [200, JSON.stringify({ products: [] })],
   });
   assert.equal(lines.length, 5);
   assert.match(lines[1], /^FAIL products: /);
@@ -390,4 +390,34 @@ test("TC-25: the run stops at the total limit", async () => {
   assert.ok(lines.some((l) => /time limit/i.test(l)));
   assert.ok(lines.every((l) => l.startsWith("FAIL")));
   assert.equal(code, 1);
+});
+
+test("TC-19: the products check passes against the real createApp", async () => {
+  const { createApp } = require("../../src/app");
+  const { loadConfig } = require("../../src/config");
+  const { createCatalogRepository } = require("../../src/catalog/repository");
+  const { catalogDb } = require("../unit/catalog-db");
+  const db = catalogDb([{ name: "Mug", priceMinor: 950, stock: 5 }]);
+  const app = createApp({
+    config: loadConfig({}),
+    repository: createCatalogRepository(db),
+    logger: { error() {} },
+  });
+  const server = http.createServer(app);
+  const port = await listen(server);
+  const lines = [];
+  try {
+    await smoke.run({
+      baseUrl: `http://127.0.0.1:${port}`,
+      httpUrl: `http://127.0.0.1:${port}/`,
+      out: (l) => lines.push(l),
+    });
+  } finally {
+    server.closeAllConnections();
+    server.close();
+  }
+  assert.ok(
+    lines.some((l) => l.startsWith("PASS products")),
+    lines.join("\n"),
+  );
 });
