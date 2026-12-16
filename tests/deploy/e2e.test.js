@@ -10,10 +10,11 @@ const fs = require("node:fs");
 const net = require("node:net");
 const os = require("node:os");
 const path = require("node:path");
-const { spawnSync } = require("node:child_process");
+const { execFile, spawnSync } = require("node:child_process");
 const { get } = require("../../src/deploy/smoke.js");
 const { hostSetup } = require("./host");
 const { secretScan } = require("./secret-scan");
+const { watchOutbound } = require("./outbound");
 
 const ROOT = path.join(__dirname, "..", "..");
 const { composeArgs, ports } = hostSetup();
@@ -306,36 +307,48 @@ function outsideAddresses(table, v6) {
   return found;
 }
 
+// The TCP tables of one service. ok is true only when both reads pass.
+async function sampleService(service) {
+  const tables = await Promise.all(
+    ["tcp", "tcp6"].map((file) => composeExecCat(service, `/proc/net/${file}`)),
+  );
+  return {
+    ok: tables.every((table) => table !== null),
+    addresses: tables.flatMap((table, i) =>
+      table === null ? [] : outsideAddresses(table, i === 1),
+    ),
+  };
+}
+
+// Async, so that the smoke run and the other samples continue. null on an error.
+function composeExecCat(service, file) {
+  return new Promise((resolve) => {
+    execFile(
+      "docker",
+      [...composeArgs, "exec", "-T", service, "cat", file],
+      {
+        cwd: ROOT,
+        env: { ...process.env, SHOPLITE_COMMIT: commit() },
+        timeout: 15000,
+      },
+      (error, stdout) => resolve(error ? null : stdout),
+    );
+  });
+}
+
 test(
   "TC-66 no connection to an outside host during a smoke run",
   opts,
   async () => {
-    const services = ["app", "backup", "proxy"];
-    const seen = [];
-    let running = true;
-    const sampler = (async () => {
-      while (running) {
-        for (const s of services) {
-          for (const [file, v6] of [
-            ["tcp", false],
-            ["tcp6", true],
-          ]) {
-            const r = exec(s, "cat", `/proc/net/${file}`);
-            if (r.status === 0) seen.push(...outsideAddresses(r.stdout, v6));
-          }
-        }
-        await sleep(500);
-      }
-    })();
-    const smoke = spawnSync("node", ["src/deploy/smoke.js"], {
-      cwd: ROOT,
-      encoding: "utf8",
-      timeout: 60000,
+    const smoke = await watchOutbound({
+      command: "node",
+      args: ["src/deploy/smoke.js"],
+      options: { cwd: ROOT, timeout: 60000 },
+      services: ["app", "backup", "proxy"],
+      sample: sampleService,
     });
-    running = false;
-    await sampler;
     assert.equal(smoke.status, 0, smoke.stdout);
-    assert.deepEqual(seen, []);
+    assert.deepEqual(smoke.failures, [], smoke.failures.join("\n"));
   },
 );
 
