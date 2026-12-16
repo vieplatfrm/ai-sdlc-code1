@@ -1,7 +1,7 @@
 // The smoke command of the deployment base (PBI #62, REQ-11 to REQ-15).
 // It loads only Node.js built-in modules (REQ-14).
-// Run: node src/deploy/smoke.js. Env SMOKE_BASE_URL (default https://localhost).
-// HTTP_PORT and HTTPS_PORT: the proxy ports (default 80 and 443).
+// Run: node src/deploy/smoke.js. Env SMOKE_BASE_URL replaces the HTTPS address.
+// HTTP_PORT and HTTPS_PORT: the proxy ports (default 8080 and 8443).
 "use strict";
 const fs = require("node:fs");
 const http = require("node:http");
@@ -80,8 +80,8 @@ function hostPorts(env = process.env) {
     return value;
   };
   return {
-    http: port("HTTP_PORT", "80"),
-    https: port("HTTPS_PORT", "443"),
+    http: port("HTTP_PORT", "8080"),
+    https: port("HTTPS_PORT", "8443"),
   };
 }
 

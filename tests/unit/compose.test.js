@@ -120,9 +120,9 @@ const published = (vars) =>
     ),
   );
 
-test("TC-17 REQ-08: only proxy publishes ports, 80 and 443 by default (TH-17)", () => {
+test("TC-17 REQ-08: only proxy publishes ports, 8080 and 8443 by default (TH-17)", () => {
   const { services } = compose();
-  assert.deepEqual(published({}), ["80:80", "443:443"]);
+  assert.deepEqual(published({}), ["8080:80", "8443:8443"]);
   for (const name of ["app", "backup"]) {
     assert.equal(services[name].ports, undefined, `${name} has no ports`);
     assert.equal(services[name].expose, undefined, `${name} has no expose`);
@@ -134,10 +134,10 @@ test("TC-17 REQ-08: only proxy publishes ports, 80 and 443 by default (TH-17)", 
 
 // F-01: the demo host can move the 2 ports when another service holds them.
 for (const [vars, expected] of [
-  [{ HTTP_PORT: "8080", HTTPS_PORT: "8443" }, ["8080:80", "8443:8443"]],
-  [{ HTTP_PORT: "8080" }, ["8080:80", "443:443"]],
-  [{ HTTPS_PORT: "8443" }, ["80:80", "8443:8443"]],
-  [{ HTTP_PORT: "", HTTPS_PORT: "" }, ["80:80", "443:443"]],
+  [{ HTTP_PORT: "9080", HTTPS_PORT: "9443" }, ["9080:80", "9443:9443"]],
+  [{ HTTP_PORT: "9080" }, ["9080:80", "8443:8443"]],
+  [{ HTTPS_PORT: "9443" }, ["8080:80", "9443:9443"]],
+  [{ HTTP_PORT: "", HTTPS_PORT: "" }, ["8080:80", "8443:8443"]],
 ]) {
   test(`TC-67 REQ-08: published ports follow ${JSON.stringify(vars)}`, () => {
     assert.deepEqual(published(vars), expected);
@@ -146,7 +146,7 @@ for (const [vars, expected] of [
 
 test("TC-68 REQ-08: proxy gets the public HTTPS port under its own name", () => {
   const values = environment(compose().services.proxy);
-  assert.equal(values.PUBLIC_HTTPS_PORT, "${HTTPS_PORT:-443}");
+  assert.equal(values.PUBLIC_HTTPS_PORT, "${HTTPS_PORT:-8443}");
   // The Caddyfile uses these 2 names for the ports inside the container.
   assert.equal(values.HTTPS_PORT, undefined);
   assert.equal(values.HTTP_PORT, undefined);

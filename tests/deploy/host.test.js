@@ -22,15 +22,15 @@ function tempHome(t, text) {
 }
 
 test("TC-74: with a host file, --env-file and the moved ports (F-01)", (t) => {
-  const { home, file } = tempHome(t, "HTTP_PORT=8080\nHTTPS_PORT=8443\n");
+  const { home, file } = tempHome(t, "HTTP_PORT=9080\nHTTPS_PORT=9443\n");
   const host = hostSetup({ HOME: home });
   assert.deepEqual(host.composeArgs, [...COMPOSE, "--env-file", file]);
-  assert.deepEqual(host.ports, { http: "8080", https: "8443" });
+  assert.deepEqual(host.ports, { http: "9080", https: "9443" });
 });
 
-test("TC-74: with no host file, no --env-file and ports 80 and 443", (t) => {
+test("TC-74: with no host file, no --env-file and ports 8080 and 8443", (t) => {
   const { home } = tempHome(t);
   const host = hostSetup({ HOME: home });
   assert.deepEqual(host.composeArgs, COMPOSE);
-  assert.deepEqual(host.ports, { http: "80", https: "443" });
+  assert.deepEqual(host.ports, { http: "8080", https: "8443" });
 });
