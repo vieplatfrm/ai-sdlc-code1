@@ -225,14 +225,14 @@ const PORTS = [
     "single quotes, and the last line wins",
     "HTTP_PORT=1\nHTTP_PORT='8081'\n#HTTPS_PORT=2\n",
     {},
-    { http: "8081", https: "443" },
+    { http: "8081", https: "8443" },
   ],
-  ["no file", undefined, {}, { http: "80", https: "443" }],
+  ["no file", undefined, {}, { http: "8080", https: "8443" }],
   [
     "an empty environment value gives the default, as in Compose",
-    FILE,
+    "HTTP_PORT=9080\nHTTPS_PORT=9443\n",
     { HTTP_PORT: "", HTTPS_PORT: "" },
-    { http: "80", https: "443" },
+    { http: "8080", https: "8443" },
   ],
 ];
 
@@ -242,6 +242,25 @@ for (const [label, file, values, want] of PORTS) {
     assert.deepEqual(smoke.hostPorts({ HOME, ...values }), want);
   });
 }
+
+// With no variable and no host file, smoke must call the ports that Compose
+// publishes. No request leaves the test: the fake check only reads the URLs.
+test("TC-70: with no variable and no host file, smoke calls 8080 and 8443", async (t) => {
+  const called = [];
+  const check = {
+    name: "urls",
+    fn: async ({ url, httpUrl }) => called.push(httpUrl, url("/health")),
+  };
+  await smoke.run({
+    env: { HOME: tempHome(t) },
+    checks: [check],
+    out: () => {},
+  });
+  assert.deepEqual(called, [
+    "http://localhost:8080/",
+    "https://localhost:8443/health",
+  ]);
+});
 
 test("TC-70: a value that is not a port number is an error", (t) => {
   const HOME = tempHome(t);
