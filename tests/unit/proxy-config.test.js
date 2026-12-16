@@ -44,6 +44,12 @@ test("the rate limit key is the address of the client (TH-04)", () => {
   assert.match(file, /window \{\$RATE_LIMIT_WINDOW:1m\}/);
 });
 
+test("PBI 62 TC-68 REQ-08: the upstream is the app socket, and no proxy is trusted", () => {
+  const file = read("Caddyfile");
+  assert.match(file, /^\s*reverse_proxy unix\/\/run\/shoplite\/app\.sock$/m);
+  assert.doesNotMatch(file, /trusted_proxies/);
+});
+
 test("REQ-17: the proxy has no cache and keeps Cache-Control", () => {
   const file = read("Caddyfile");
   assert.doesNotMatch(file, /\bcache\b|Cache-Control/i);

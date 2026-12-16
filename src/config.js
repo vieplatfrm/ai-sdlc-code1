@@ -25,6 +25,19 @@ function wholeNumber(env, name, fallback, min, max) {
   return value;
 }
 
+// The Unix socket of the app (PBI #62, ADR-05). null: the app listens on TCP.
+// Linux permits a socket path of 107 bytes or less.
+function socketPath(env) {
+  const raw = env.APP_SOCKET;
+  if (raw === undefined) return null;
+  if (!/^\/\S+$/.test(raw) || Buffer.byteLength(raw) > 107) {
+    throw new ConfigError(
+      `APP_SOCKET must be an absolute path with no space, 107 bytes or less, got "${raw}"`,
+    );
+  }
+  return raw;
+}
+
 function loadConfig(env = process.env) {
   const pageSize = wholeNumber(env, "PAGE_SIZE", 20, 1, 20);
   const cacheTtlS = wholeNumber(env, "CACHE_TTL_S", 60, 1, MAX_DATA_AGE_S);
@@ -48,7 +61,9 @@ function loadConfig(env = process.env) {
   // PBI #2: the cart limits (REQ-06, REQ-05, REQ-19).
   const cartValue = (name, fallback) =>
     wholeNumber(env, name, fallback, 1, MAX_CART_VALUE);
+  const appSocket = socketPath(env);
   return Object.freeze({
+    appSocket,
     pageSize,
     cacheTtlS,
     httpMaxAgeS,

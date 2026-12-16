@@ -1,13 +1,26 @@
+const fs = require("node:fs");
 const { createApp } = require("./app");
 const { loadConfig, ConfigError } = require("./config");
 const { openDatabase } = require("./db/open");
 const { createCatalogRepository } = require("./catalog/repository");
 const { createProductSource, createSqliteLookup } = require("./cart/source");
 
+// A killed process leaves its socket file, and listen fails on it (ADR-05).
+// Remove only a socket: a wrong APP_SOCKET must not delete another file.
+function removeOldSocket(file) {
+  const stat = fs.lstatSync(file, { throwIfNoEntry: false });
+  if (!stat) return;
+  if (!stat.isSocket()) {
+    throw new ConfigError(`APP_SOCKET "${file}" exists and is not a socket`);
+  }
+  fs.unlinkSync(file);
+}
+
 function start() {
   let config;
   try {
     config = loadConfig();
+    if (config.appSocket) removeOldSocket(config.appSocket);
   } catch (err) {
     if (!(err instanceof ConfigError)) throw err;
     console.error(`ShopLite did not start: ${err.message}`);
@@ -24,8 +37,14 @@ function start() {
     timeoutMs,
   });
   const app = createApp({ config, repository, cartSource });
-  const server = app.listen(port, () => {
-    console.log(`ShopLite listening on port ${server.address().port}`);
+  const { appSocket } = config;
+  const server = app.listen(appSocket || port, () => {
+    if (appSocket) {
+      fs.chmodSync(appSocket, 0o660);
+      console.log(`ShopLite listening on socket ${appSocket}`);
+    } else {
+      console.log(`ShopLite listening on port ${server.address().port}`);
+    }
   });
 }
 

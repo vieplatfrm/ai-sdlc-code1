@@ -34,7 +34,6 @@ const after = (fn) => skip || nodeTest.after(fn);
 
 let dir;
 let app;
-let appPort;
 let httpPort;
 let httpsPort;
 let ca;
@@ -75,18 +74,26 @@ const get = (from, url = "/api/products", headers = {}) =>
     headers: { host: `localhost:${httpsPort}`, ...headers },
   });
 
+// The app listens on a Unix socket in this folder, as in compose.yaml (ADR-05).
+const socketDir = () => path.join(dir, "run");
+
 async function startApp() {
+  fs.mkdirSync(socketDir());
   const file = path.join(dir, "catalog.db");
   const db = openDatabase(file);
   addProduct(db, { name: "Blue mug" });
   db.close();
   app = spawn(process.execPath, [path.join(SRC, "server.js")], {
-    env: { ...process.env, PORT: "0", DB_PATH: file, HTTP_MAX_AGE_S: "60" },
+    env: {
+      ...process.env,
+      APP_SOCKET: path.join(socketDir(), "app.sock"),
+      DB_PATH: file,
+      HTTP_MAX_AGE_S: "60",
+    },
   });
-  const [line] = await once(app.stdout, "data", {
+  await once(app.stdout, "data", {
     signal: AbortSignal.timeout(10000),
   });
-  return /port (\d+)/.exec(String(line))[1];
 }
 
 async function stopApp() {
@@ -99,7 +106,6 @@ async function stopApp() {
 function runProxy(name, ports) {
   const settings = {
     ...ports,
-    APP_UPSTREAM: `127.0.0.1:${appPort}`,
     RATE_LIMIT_EVENTS: LIMIT,
   };
   podman(
@@ -109,6 +115,8 @@ function runProxy(name, ports) {
     name,
     "--network",
     "host",
+    "--volume",
+    `${socketDir()}:/run/shoplite`,
     ...Object.entries(settings).flatMap(([k, v]) => ["--env", `${k}=${v}`]),
     IMAGE,
   );
@@ -131,7 +139,7 @@ before(
   async () => {
     podman("build", "--tag", IMAGE, path.join(SRC, "proxy"));
     dir = fs.mkdtempSync(path.join(os.tmpdir(), "shoplite-proxy-"));
-    appPort = await startApp();
+    await startApp();
     httpPort = await freePort();
     httpsPort = await freePort();
     runProxy(NAME, {
