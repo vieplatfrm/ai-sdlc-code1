@@ -1,5 +1,5 @@
 #!/bin/sh
-# Deploy the checked-out commit to the demo host (PBI #62, T-06).
+# Deploy the checked-out commit to the demo host, on rootless Podman (PBI #62, T-06, T-18).
 # Usage: sh src/deploy/deploy.sh
 # Exit 0 when all services run and app is healthy. Exit not 0 at the first failed step.
 set -eu
@@ -26,11 +26,26 @@ else
   set --
 fi
 
+# The Compose client talks to the API socket of the user's Podman.
+if ! systemctl --user start podman.socket; then
+  echo "error: this command failed: systemctl --user start podman.socket" >&2
+  exit 1
+fi
+
+# With a stored Docker Hub login, the client sends it to Podman and the pull can fail.
+DOCKER_CONFIG=$(mktemp -d)
+export DOCKER_CONFIG
+trap 'rm -rf "$DOCKER_CONFIG"' EXIT
+# sh does not run the EXIT trap on a signal. An explicit exit does.
+trap 'exit 129' HUP
+trap 'exit 130' INT
+trap 'exit 143' TERM
+
 # A failed command stops the script (set -e), so no later step runs (REQ-03).
-docker compose -p shoplite -f src/deploy/compose.yaml "$@" build
+podman compose -p shoplite -f src/deploy/compose.yaml "$@" build
 # Compose exits not 0 when app is not healthy at 120 s (REQ-04).
-docker compose -p shoplite -f src/deploy/compose.yaml "$@" up -d --wait --wait-timeout 120
+podman compose -p shoplite -f src/deploy/compose.yaml "$@" up -d --wait --wait-timeout 120
 # Existing products stay (REQ-06).
-docker compose -p shoplite -f src/deploy/compose.yaml "$@" exec -T app node src/db/seed.js --if-empty
+podman compose -p shoplite -f src/deploy/compose.yaml "$@" exec -T app node src/db/seed.js --if-empty
 
 echo "deployed $SHOPLITE_COMMIT"

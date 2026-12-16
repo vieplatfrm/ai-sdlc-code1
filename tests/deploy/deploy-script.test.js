@@ -1,5 +1,5 @@
-// Tests of src/deploy/deploy.sh with a fake docker and a fake git (PBI #62, T-06).
-// They run without Docker. Run them with `npm run test:deploy`.
+// Tests of src/deploy/deploy.sh with a fake podman, systemctl, docker and git
+// (PBI #62, T-06, T-18). They run without Podman. Run them with `npm run test:deploy`.
 const { test } = require("node:test");
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
@@ -10,8 +10,10 @@ const { spawnSync } = require("node:child_process");
 const ROOT = path.join(__dirname, "..", "..");
 const SCRIPT = path.join(ROOT, "src", "deploy", "deploy.sh");
 const FAKES = path.join(__dirname, "fakes");
+const SOCKET = "tool=systemctl args=--user start podman.socket";
 
 // Run deploy.sh with the fakes first on PATH. A temp folder is HOME and holds the call log.
+// It is also TMPDIR, so a DOCKER_CONFIG folder that stays after the run shows in leftovers.
 function deploy({ env = {}, cwd = ROOT, script = SCRIPT, envFile } = {}) {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), "deploy-test-"));
   if (envFile) {
@@ -27,16 +29,18 @@ function deploy({ env = {}, cwd = ROOT, script = SCRIPT, envFile } = {}) {
     env: {
       PATH: `${FAKES}:${process.env.PATH}`,
       HOME: home,
+      TMPDIR: home,
       FAKE_LOG: log,
       ...env,
     },
   });
   const calls = fs.readFileSync(log, "utf8").split("\n").filter(Boolean);
-  return { ...result, calls, home };
+  const podman = calls.filter((c) => c.startsWith("tool=podman "));
+  const leftovers = fs
+    .readdirSync(home)
+    .filter((name) => ![".config", "calls.log"].includes(name));
+  return { ...result, calls, podman, home, leftovers };
 }
-
-const verbs = (calls) =>
-  calls.map((c) => c.split("args=")[1]).map((a) => a.split(/\s+/));
 
 // The compose verb is the first word after the "-f <file>" pair (and any --env-file pair).
 function verbOf(call) {
@@ -47,100 +51,117 @@ function verbOf(call) {
   return words.slice(i);
 }
 
-test("TC-02 runs build, up and seed in order, then prints deployed", () => {
+test("TC-02 starts the socket first, then runs build, up and seed", () => {
   const r = deploy();
   assert.equal(r.status, 0, r.stderr);
-  const steps = r.calls.map(verbOf);
-  assert.deepEqual(
-    steps.map((s) => s[0]),
-    ["build", "up", "exec"],
-  );
-  assert.deepEqual(steps[1].slice(0, 2), ["up", "-d"]);
-  assert.ok(steps[1].includes("--wait"));
-  assert.deepEqual(steps[2], [
-    "exec",
-    "-T",
-    "app",
-    "node",
-    "src/db/seed.js",
-    "--if-empty",
+  assert.deepEqual(r.calls, [SOCKET, ...r.podman]);
+  assert.deepEqual(r.podman.map(verbOf), [
+    ["build"],
+    ["up", "-d", "--wait", "--wait-timeout", "120"],
+    ["exec", "-T", "app", "node", "src/db/seed.js", "--if-empty"],
   ]);
   assert.match(r.stdout, /^deployed abc1234$/m);
-  assert.equal(verbs(r.calls).length, 3);
 });
 
-test("TC-03 a failed build starts no service", () => {
-  const r = deploy({ env: { FAKE_DOCKER_FAIL: "build" } });
+test("TC-02 each Compose call has the same empty DOCKER_CONFIG, removed after exit", () => {
+  // The value of the caller must not reach Podman.
+  const r = deploy({ env: { DOCKER_CONFIG: FAKES } });
+  assert.equal(r.status, 0, r.stderr);
+  const configs = r.podman.map((c) =>
+    / DOCKER_CONFIG=(\S*) state=(\S+) /.exec(c),
+  );
+  assert.equal(configs.length, 3);
+  const dir = configs[0][1];
+  assert.equal(path.dirname(dir), r.home);
+  for (const [, value, state] of configs) {
+    assert.equal(value, dir);
+    assert.equal(state, "empty");
+  }
+  assert.ok(!fs.existsSync(dir));
+});
+
+test("TC-02 never calls docker", () => {
+  const r = deploy();
+  assert.equal(r.status, 0, r.stderr);
+  assert.ok(!r.calls.some((c) => c.startsWith("tool=docker ")));
+});
+
+test("TC-03 a failed systemctl prints the command and makes no podman call", () => {
+  const r = deploy({ env: { FAKE_SYSTEMCTL_FAIL: "1" } });
   assert.notEqual(r.status, 0);
-  assert.ok(!r.calls.some((c) => verbOf(c)[0] === "up"));
+  assert.match(r.stderr, /systemctl --user start podman\.socket/);
+  assert.deepEqual(r.calls, [SOCKET]);
   assert.doesNotMatch(r.stdout, /deployed/);
+  assert.deepEqual(r.leftovers, []);
 });
 
-test("TC-04 a failed up and a failed seed stop the deploy", () => {
-  const up = deploy({ env: { FAKE_DOCKER_FAIL: "up" } });
-  assert.notEqual(up.status, 0);
-  assert.ok(!up.calls.some((c) => verbOf(c)[0] === "exec"));
-  assert.doesNotMatch(up.stdout, /deployed/);
-
-  const seed = deploy({ env: { FAKE_DOCKER_FAIL: "exec" } });
-  assert.notEqual(seed.status, 0);
-  assert.equal(seed.calls.length, 3);
-  assert.doesNotMatch(seed.stdout, /deployed/);
-});
+for (const [verb, expected] of [
+  ["build", ["build"]],
+  ["up", ["build", "up"]],
+  ["exec", ["build", "up", "exec"]],
+]) {
+  test(`TC-03 a failed ${verb} stops the deploy and removes DOCKER_CONFIG`, () => {
+    const r = deploy({ env: { FAKE_PODMAN_FAIL: verb } });
+    assert.notEqual(r.status, 0);
+    assert.deepEqual(
+      r.podman.map((c) => verbOf(c)[0]),
+      expected,
+    );
+    assert.doesNotMatch(r.stdout, /deployed/);
+    assert.deepEqual(r.leftovers, []);
+  });
+}
 
 test("TC-05 changes that are not committed stop the deploy", () => {
   const r = deploy({ env: { FAKE_GIT_STATUS: " M src/app.js\n?? new.txt" } });
   assert.equal(r.status, 1);
-  assert.equal(r.calls.length, 0);
+  assert.deepEqual(r.calls, []);
   assert.doesNotMatch(r.stdout, /deployed/);
 });
 
 test("TC-06 runs from a subfolder of the repo", () => {
   const r = deploy({ cwd: path.join(ROOT, "src", "deploy") });
   assert.equal(r.status, 0, r.stderr);
-  for (const call of r.calls) {
-    assert.ok(call.includes(`cwd=${ROOT}`), call);
+  assert.equal(r.podman.length, 3);
+  for (const call of r.podman) {
+    assert.ok(call.includes(`cwd=${ROOT} `), call);
     assert.ok(call.includes("-f src/deploy/compose.yaml"), call);
   }
 });
 
-test("TC-07 up has --wait and --wait-timeout 120", () => {
-  const r = deploy();
-  const up = r.calls.find((c) => verbOf(c)[0] === "up");
-  assert.match(up, /--wait --wait-timeout 120/);
-});
-
-test("TC-08 a failed up (timeout) makes no seed call", () => {
-  const r = deploy({ env: { FAKE_DOCKER_FAIL: "up" } });
+test("TC-08 up has --wait and --wait-timeout 120, and its failure makes no seed call", () => {
+  const r = deploy({ env: { FAKE_PODMAN_FAIL: "up" } });
   assert.notEqual(r.status, 0);
+  assert.match(r.podman.at(-1), /up -d --wait --wait-timeout 120$/);
   assert.ok(!r.calls.some((c) => c.includes("seed.js")));
 });
 
-test("TC-10 prints the commit and sets SHOPLITE_COMMIT on each call", () => {
+test("TC-10 prints the commit and sets SHOPLITE_COMMIT on each podman call", () => {
   const r = deploy();
   assert.match(r.stdout, /^commit abc1234$/m);
-  assert.ok(r.calls.length > 0);
-  for (const call of r.calls)
-    assert.ok(call.startsWith("SHOPLITE_COMMIT=abc1234 "));
+  assert.equal(r.podman.length, 3);
+  for (const call of r.podman) assert.match(call, / SHOPLITE_COMMIT=abc1234 /);
 });
 
 test("TC-15 runs with no demo.env, prints a note, adds no --env-file", () => {
   const r = deploy();
   assert.equal(r.status, 0, r.stderr);
   assert.match(r.stdout, /demo\.env/);
-  for (const call of r.calls) assert.ok(!call.includes("--env-file"), call);
+  assert.equal(r.podman.length, 3);
+  for (const call of r.podman) assert.ok(!call.includes("--env-file"), call);
 });
 
-test("TC-16 adds --env-file to each docker compose call when demo.env exists", () => {
+test("TC-16 adds --env-file to each podman compose call when demo.env exists", () => {
   const r = deploy({ envFile: true });
   assert.equal(r.status, 0, r.stderr);
-  assert.equal(r.calls.length, 3);
+  assert.equal(r.podman.length, 3);
   const file = path.join(r.home, ".config", "shoplite", "demo.env");
-  for (const call of r.calls)
+  for (const call of r.podman)
     assert.ok(call.includes(`--env-file ${file}`), call);
 });
 
-test("all calls use the project name shoplite", () => {
+test("all podman calls use the project name shoplite", () => {
   const r = deploy();
-  for (const call of r.calls) assert.match(call, /args=compose -p shoplite /);
+  assert.equal(r.podman.length, 3);
+  for (const call of r.podman) assert.match(call, /args=compose -p shoplite /);
 });

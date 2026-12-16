@@ -1,0 +1,17 @@
+#!/bin/sh
+# Fake podman for the deploy tests (PBI #62, T-18). It logs each call and the state of DOCKER_CONFIG.
+# FAKE_PODMAN_FAIL: a word. The call that has this word as an argument exits 1.
+dir="${DOCKER_CONFIG-}"
+state=missing
+if [ -n "$dir" ] && [ -d "$dir" ]; then
+  if [ -z "$(ls -A "$dir")" ]; then state=empty; else state=full; fi
+fi
+printf 'tool=podman SHOPLITE_COMMIT=%s DOCKER_CONFIG=%s state=%s cwd=%s args=%s\n' \
+  "${SHOPLITE_COMMIT-}" "$dir" "$state" "$PWD" "$*" >>"$FAKE_LOG"
+for arg in "$@"; do
+  if [ -n "${FAKE_PODMAN_FAIL-}" ] && [ "$arg" = "$FAKE_PODMAN_FAIL" ]; then
+    echo "fake podman: $arg failed" >&2
+    exit 1
+  fi
+done
+exit 0
