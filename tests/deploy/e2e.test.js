@@ -282,9 +282,13 @@ test(
         const output = `${r.stdout}\n${r.stderr}`;
         assert.notEqual(r.status, 0, `port ${low}`);
         assert.doesNotMatch(r.stdout, /deployed/);
+        // rootlessport names the port. slirp4netns, the port handler of proxy
+        // since T-22, says only that the port forward failed.
         assert.match(
           output,
-          new RegExp(`cannot expose privileged port ${low}\\b`),
+          new RegExp(
+            `cannot expose privileged port ${low}\\b|slirp_add_hostfwd failed`,
+          ),
         );
       }
     } finally {
