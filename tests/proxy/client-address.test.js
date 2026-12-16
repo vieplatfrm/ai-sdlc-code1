@@ -42,14 +42,51 @@ async function freePorts() {
   return ports;
 }
 
-// 2 addresses of this host. A client connects to one of them, from that address.
-// Not loopback: slirp4netns rewrites a loopback source address.
-function clientAddresses() {
-  const found = Object.values(os.networkInterfaces())
-    .flat()
-    .filter((i) => i.family === "IPv4" && !i.internal)
-    .map((i) => i.address);
-  return [...new Set(found)];
+// True when a server on this host sees a connection from `address` with that
+// address. A NAT rule of the host can rewrite it, as Docker does for its bridges.
+async function arrivesUnchanged(address) {
+  const server = net.createServer().listen(0, address);
+  await once(server, "listening");
+  const socket = net.connect({
+    host: address,
+    port: server.address().port,
+    localAddress: address,
+  });
+  try {
+    const signal = AbortSignal.timeout(2000);
+    const [peer] = await once(server, "connection", { signal });
+    // Read the address before destroy: a closed socket has none.
+    const unchanged = peer.remoteAddress === address;
+    peer.destroy();
+    return unchanged;
+  } catch {
+    return false;
+  } finally {
+    socket.destroy();
+    server.close();
+  }
+}
+
+// The addresses of this host that a client can connect to and from, with no
+// rewrite. Not loopback: slirp4netns rewrites a loopback source address.
+// `ip`, not os.networkInterfaces(): that omits a bridge with no carrier.
+async function clientAddresses() {
+  const json = execFileSync("ip", [
+    "-j",
+    "-4",
+    "addr",
+    "show",
+    "scope",
+    "global",
+  ]);
+  const found = JSON.parse(json).flatMap((i) =>
+    i.addr_info.map((a) => a.local),
+  );
+  const usable = [];
+  for (const address of new Set(found.filter(Boolean))) {
+    if (await arrivesUnchanged(address)) usable.push(address);
+  }
+  return usable;
 }
 
 function get(from, headers = {}) {
@@ -113,10 +150,10 @@ async function waitForProxy() {
 if (!skip) {
   nodeTest.before(
     async () => {
-      clients = clientAddresses();
+      clients = await clientAddresses();
       assert.ok(
         clients.length >= 2,
-        `TC-84 needs 2 non-loopback IPv4 addresses, found: ${clients.join(", ")}`,
+        `TC-84 needs 2 non-loopback IPv4 addresses that no NAT rule rewrites, found: ${clients.join(", ")}`,
       );
       dir = fs.mkdtempSync(path.join(os.tmpdir(), "shoplite-t22-"));
       const override = path.join(dir, "limit.yaml");
@@ -170,19 +207,50 @@ if (!skip) {
   );
 }
 
+// For a failure message: the TCP table of proxy, with 1 open connection from
+// each client. It shows the source addresses that reach Caddy.
+async function peers(addresses) {
+  const sockets = addresses.map((address) =>
+    tls.connect({
+      host: address,
+      port: httpsPort,
+      servername: "localhost",
+      ca,
+    }),
+  );
+  try {
+    await Promise.all(sockets.map((s) => once(s, "secureConnect")));
+    return compose(
+      "exec",
+      "-T",
+      "proxy",
+      "cat",
+      "/proc/net/tcp",
+      "/proc/net/tcp6",
+    );
+  } finally {
+    sockets.forEach((s) => s.destroy());
+  }
+}
+
 nodeTest.test(
   "PBI 62 TC-84 REQ-08 REQ-16: each client address has its own rate limit (D-14)",
   { skip },
-  async () => {
+  async (t) => {
     const [a, b] = clients;
-    const first = [];
-    for (let i = 0; i <= LIMIT; i += 1) first.push(await get(a));
-    assert.deepEqual(first, [200, 200, 200, 429], `client A (${a})`);
-    assert.equal(await get(b), 200, `client B (${b}), first request`);
-    assert.equal(
-      await get(a, { "x-forwarded-for": "203.0.113.7" }),
-      429,
-      `client A (${a}) with a false X-Forwarded-For`,
-    );
+    try {
+      const first = [];
+      for (let i = 0; i <= LIMIT; i += 1) first.push(await get(a));
+      assert.deepEqual(first, [200, 200, 200, 429], `client A (${a})`);
+      assert.equal(await get(b), 200, `client B (${b}), first request`);
+      assert.equal(
+        await get(a, { "x-forwarded-for": "203.0.113.7" }),
+        429,
+        `client A (${a}) with a false X-Forwarded-For`,
+      );
+    } catch (err) {
+      t.diagnostic(`TCP table of proxy:\n${await peers([a, b])}`);
+      throw err;
+    }
   },
 );
