@@ -170,8 +170,9 @@ test("TC-48 the app image has no secret file and runs as node", opts, () => {
 test(
   "TC-56 the app port is closed and the proxy ports are open",
   opts,
-  async (t) => {
-    // The test host is the client here. From another host, run it with SHOPLITE_HOST.
+  async () => {
+    // Part 1: the demo host is the client here. Part 2 runs from another host:
+    // tests/deploy/remote-ports.js (T-15).
     const host = process.env.SHOPLITE_HOST || "127.0.0.1";
     assert.equal(await connect(host, Number(ports.http)), "accepted");
     assert.equal(await connect(host, Number(ports.https)), "accepted");
@@ -189,11 +190,6 @@ test(
       [...new Set(published)].sort(),
       [`proxy:${ports.http}`, `proxy:${ports.https}`].sort(),
     );
-    if (ports.http !== "80" || ports.https !== "443") {
-      t.diagnostic(
-        `deviation from REQ-08: proxy publishes ${ports.http} and ${ports.https} (plan Q3)`,
-      );
-    }
   },
 );
 
