@@ -2,7 +2,7 @@
 # SITE_ADDRESS: the public host name. Caddy gets a trusted certificate for it.
 #   The default "localhost" gets a local certificate, for tests only.
 # PUBLIC_HTTPS_PORT: the HTTPS port that clients use. The redirect names it.
-# APP_UPSTREAM: host and port of the app.
+# The app listens on a Unix socket, in a volume that both services mount (ADR-05).
 # RATE_LIMIT_EVENTS, RATE_LIMIT_WINDOW: requests for each client IP.
 {
 	admin off
@@ -25,6 +25,6 @@ https://{$SITE_ADDRESS:localhost}:{$PUBLIC_HTTPS_PORT:443} {
 			}
 		}
 		# The proxy keeps no copy of an answer. The app headers pass (REQ-17).
-		reverse_proxy {$APP_UPSTREAM:127.0.0.1:3000}
+		reverse_proxy unix//run/shoplite/app.sock
 	}
 }

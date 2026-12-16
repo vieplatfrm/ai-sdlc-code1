@@ -1,4 +1,4 @@
-# The Compose project of ShopLite on the demo host (PBI #62, ADR-01, ADR-03).
+# The Compose project of ShopLite on the demo host (PBI #62, ADR-01, ADR-03, ADR-05).
 # deploy.sh runs it: docker compose -p shoplite -f src/deploy/compose.yaml ...
 # SHOPLITE_COMMIT: the short commit ID. deploy.sh sets it (REQ-05).
 # SITE_ADDRESS: the public host name of the proxy. Default "localhost".
@@ -24,16 +24,17 @@ services:
       - "${HTTP_PORT:-8080}:80"
       - "${HTTPS_PORT:-8443}:${HTTPS_PORT:-8443}"
     environment:
-      APP_UPSTREAM: app:3000
       SITE_ADDRESS: ${SITE_ADDRESS:-localhost}
       # Not HTTPS_PORT: the Caddyfile uses that name for https_port.
       PUBLIC_HTTPS_PORT: ${HTTPS_PORT:-8443}
     volumes:
       # The local certificate authority of Caddy stays across deploys.
       - caddy_data:/data
-    networks:
-      - edge
-      - backend
+      # The socket of app. proxy is on no Compose network (ADR-05).
+      - run:/run/shoplite
+    # This port handler keeps the client address, which is the key of the
+    # rate limit. On a bridge, all clients have 1 address (ADR-05, TH-04).
+    network_mode: "slirp4netns:port_handler=slirp4netns,allow_host_loopback=false"
     depends_on:
       app:
         condition: service_healthy
@@ -49,9 +50,11 @@ services:
         SHOPLITE_COMMIT: ${SHOPLITE_COMMIT}
     environment:
       DB_PATH: /data/catalog.db
+      APP_SOCKET: /run/shoplite/app.sock
     volumes:
       - data:/data
-    # No ports: only proxy reaches app, on the network backend (REQ-08).
+      - run:/run/shoplite
+    # No ports and no TCP listener: only proxy reaches app, on the socket (REQ-08).
     networks:
       - backend
     healthcheck:
@@ -60,7 +63,7 @@ services:
         - node
         - -e
         # No space in any argument: Podman does not pass such an argument whole.
-        - "fetch('http://127.0.0.1:3000/health').then((r)=>process.exit(r.ok?0:1),()=>process.exit(1))"
+        - "require('http').get({socketPath:'/run/shoplite/app.sock',path:'/health'},(r)=>process.exit(r.statusCode==200?0:1)).on('error',()=>process.exit(1))"
       interval: 5s
       timeout: 1s
       retries: 3
@@ -89,8 +92,6 @@ services:
     logging: *logging
 
 networks:
-  # Published ports of proxy.
-  edge: {}
   # No route out of the host for app and backup (ADR-03, REQ-21, TH-20).
   backend:
     internal: true
@@ -99,3 +100,7 @@ volumes:
   data: {}
   backups: {}
   caddy_data: {}
+  # The socket of app. The owner is the user node of the app image (uid 1000).
+  run:
+    driver_opts:
+      o: "uid=1000,gid=1000"

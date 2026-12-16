@@ -4,6 +4,7 @@ const { test } = require("node:test");
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const http = require("node:http");
+const os = require("node:os");
 const path = require("node:path");
 const { spawn } = require("node:child_process");
 const YAML = require("yaml");
@@ -45,7 +46,10 @@ test("TC-09 REQ-10: app health check fetches /health with the plan timings", () 
   assert.ok(check, "app has a health check");
   const command = [].concat(check.test).join(" ");
   assert.match(command, /^CMD node -e /);
-  assert.match(command, /fetch\(["']http:\/\/127\.0\.0\.1:3000\/health["']\)/);
+  assert.match(
+    command,
+    /\.get\(\{socketPath:'\/run\/shoplite\/app\.sock',path:'\/health'\}/,
+  );
   assert.equal(check.interval, "5s");
   assert.equal(check.timeout, "1s");
   assert.equal(check.retries, 3);
@@ -59,7 +63,7 @@ test("TC-09 REQ-04 REQ-10: no health check argument contains whitespace", () => 
   }
 });
 
-// Runs the real script. Only the port changes, to the port of a local server.
+// Runs the real script. Only the socket path changes, to the socket of a local server.
 for (const [status, code] of [
   [200, 0],
   [500, 1],
@@ -70,11 +74,16 @@ for (const [status, code] of [
       paths.push(req.url);
       res.writeHead(status, { connection: "close" }).end();
     });
-    await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
-    t.after(() => server.close());
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "shoplite-health-"));
+    const socket = path.join(dir, "app.sock");
+    t.after(() => {
+      server.close();
+      fs.rmSync(dir, { recursive: true, force: true });
+    });
+    await new Promise((resolve) => server.listen(socket, resolve));
     const script = compose()
       .services.app.healthcheck.test.at(-1)
-      .replace(":3000/", `:${server.address().port}/`);
+      .replace("/run/shoplite/app.sock", socket);
     const exit = await new Promise((resolve, reject) => {
       const child = spawn(process.execPath, ["-e", script], {
         stdio: "ignore",
@@ -132,11 +141,11 @@ test("REQ-18: backup writes to the named volume backups", () => {
   assert.ok(!file.services.app.volumes.some((v) => v.startsWith("backups:")));
 });
 
-test("proxy: upstream app:3000, site address from the host, caddy_data volume", () => {
+test("proxy: site address from the host, caddy_data volume", () => {
   const file = compose();
   const proxy = file.services.proxy;
   const env = environment(proxy);
-  assert.equal(env.APP_UPSTREAM, "app:3000");
+  assert.equal(env.APP_UPSTREAM, undefined);
   assert.equal(env.SITE_ADDRESS, "${SITE_ADDRESS:-localhost}");
   assert.ok("caddy_data" in file.volumes);
   assert.ok(proxy.volumes.includes("caddy_data:/data"));
@@ -159,7 +168,7 @@ test("TC-17 REQ-08: only proxy publishes ports, 8080 and 8443 by default (TH-17)
     assert.equal(services[name].expose, undefined, `${name} has no expose`);
   }
   for (const name of SERVICES) {
-    assert.equal(services[name].network_mode, undefined, `${name} network`);
+    assert.notEqual(services[name].network_mode, "host", `${name} network`);
   }
 });
 
@@ -204,11 +213,34 @@ test("TC-41 REQ-19: log rotation json-file 10m x 3 on all 3 services (TH-21)", (
 test("TC-43 REQ-21: app and backup only on the internal network backend", () => {
   const file = compose();
   assert.equal(file.networks.backend.internal, true);
-  assert.notEqual(file.networks.edge?.internal, true, "edge is not internal");
   assert.deepEqual(networks(file.services.app), ["backend"]);
   assert.deepEqual(networks(file.services.backup), ["backend"]);
-  assert.deepEqual(networks(file.services.proxy), ["backend", "edge"]);
-  assert.deepEqual(Object.keys(file.networks).sort(), ["backend", "edge"]);
+  assert.deepEqual(Object.keys(file.networks), ["backend"]);
+});
+
+test("TC-43 REQ-08: proxy keeps the client address, on no Compose network (ADR-05)", () => {
+  const { proxy, app, backup } = compose().services;
+  assert.equal(
+    proxy.network_mode,
+    "slirp4netns:port_handler=slirp4netns,allow_host_loopback=false",
+  );
+  assert.equal(proxy.networks, undefined);
+  assert.equal(app.network_mode, undefined);
+  assert.equal(backup.network_mode, undefined);
+});
+
+test("TC-43 REQ-21: only app and proxy mount the socket volume run (ADR-05)", () => {
+  const file = compose();
+  assert.ok("run" in file.volumes, "run is a named volume");
+  const mounts = (name) =>
+    file.services[name].volumes.filter((v) => v.startsWith("run:"));
+  assert.deepEqual(mounts("app"), ["run:/run/shoplite"]);
+  assert.deepEqual(mounts("proxy"), ["run:/run/shoplite"]);
+  assert.deepEqual(mounts("backup"), []);
+  assert.equal(
+    environment(file.services.app).APP_SOCKET,
+    "/run/shoplite/app.sock",
+  );
 });
 
 test("REQ-20: no secret value in the environment of any service", () => {
