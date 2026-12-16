@@ -37,4 +37,17 @@ Run them on the host. They deploy the checked-out commit and use the host file a
 2. Run `sudo -v`. TC-57 kills the app process with `sudo`.
 3. Run `SHOPLITE_E2E=1 npm run test:deploy`.
 
-To test port 3000 from another host, set `SHOPLITE_HOST=<demo address>`.
+### Port check from another host
+
+This is part 2 of TC-56 (REQ-08). TC-56 is not a pass without it. It needs Node 22 and this repo, but no Docker, no deploy and no host file.
+
+1. On a host that is not the `demo` host, run:
+
+   ```
+   SHOPLITE_HOST=<demo address> HTTP_PORT=<HTTP port> HTTPS_PORT=<HTTPS port> node tests/deploy/remote-ports.js
+   ```
+
+2. Always give the 2 ports, also when they are 80 and 443. The check has no default ports.
+3. It must print 3 `PASS` lines and exit 0: the 2 proxy ports accept, and port 3000 is refused.
+
+A `timeout` result often means that a firewall drops the connection. On port 3000 this is a failure too.
