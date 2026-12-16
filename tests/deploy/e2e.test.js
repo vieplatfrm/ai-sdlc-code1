@@ -1,9 +1,10 @@
-// End-to-end tests of the deploy on Docker (PBI #62, T-08, T-11).
-// REQ-02 (TC-48 to TC-52, TC-75), REQ-08 (TC-56), REQ-09 (TC-57, TC-58), REQ-15 (TC-62),
-// REQ-20 (TC-64), REQ-21 (TC-65, TC-66).
+// End-to-end tests of the deploy on rootless Podman (PBI #62, T-08, T-11, T-19).
+// REQ-02 (TC-48, TC-49, TC-52, TC-75), REQ-08 (TC-56, TC-81), REQ-09 (TC-57, TC-58),
+// REQ-15 (TC-62), REQ-19 (TC-82), REQ-20 (TC-64), REQ-21 (TC-65, TC-66).
 // They deploy the committed code to the host, so they run only when SHOPLITE_E2E=1.
-// They need Docker and 2 free host ports for the proxy: 80 and 443, or the values of
-// HTTP_PORT and HTTPS_PORT. They skip with a message when Docker is not there.
+// Run them as the deploy user, with no sudo. They need Podman and free proxy ports:
+// 8080 and 8443, or the values of HTTP_PORT and HTTPS_PORT.
+// They skip with a message when Podman is not there.
 const { test, before, after } = require("node:test");
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
@@ -12,16 +13,17 @@ const os = require("node:os");
 const path = require("node:path");
 const { execFile, spawnSync } = require("node:child_process");
 const { get } = require("../../src/deploy/smoke.js");
-const { hostSetup } = require("./host");
+const { hostSetup, publishedPorts, sizeBytes } = require("./host");
 const { secretScan } = require("./secret-scan");
 const { watchOutbound } = require("./outbound");
 
 const ROOT = path.join(__dirname, "..", "..");
-const { composeArgs, ports } = hostSetup();
-const hasDocker =
-  spawnSync("docker", ["info"], { stdio: "ignore" }).status === 0;
-const skip = !hasDocker
-  ? "Docker is not available: skip the end-to-end test"
+const host = hostSetup();
+const { engine, composeArgs, ports } = host;
+process.on("exit", host.cleanup);
+const hasPodman = spawnSync(engine, ["info"], { stdio: "ignore" }).status === 0;
+const skip = !hasPodman
+  ? "Podman is not available: skip the end-to-end test"
   : !process.env.SHOPLITE_E2E
     ? "Set SHOPLITE_E2E=1 to run this test"
     : false;
@@ -30,9 +32,10 @@ const opts = { skip, timeout: 900000 };
 const run = (cmd, args, extra = {}) =>
   spawnSync(cmd, args, { cwd: ROOT, encoding: "utf8", ...extra });
 const commit = () => run("git", ["rev-parse", "--short", "HEAD"]).stdout.trim();
+const podman = (...args) => run(engine, args, { env: host.env });
 const compose = (...args) =>
-  run("docker", [...composeArgs, ...args], {
-    env: { ...process.env, SHOPLITE_COMMIT: commit() },
+  run(engine, [...composeArgs, ...args], {
+    env: { ...host.env, SHOPLITE_COMMIT: commit() },
   });
 const exec = (service, ...cmd) => compose("exec", "-T", service, ...cmd);
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -55,6 +58,80 @@ async function healthStatus() {
   const url = `https://localhost:${ports.https}/health`;
   const r = await get(url).catch(() => null);
   return r ? r.status : 0;
+}
+
+// 2 ports that are free now, from 1024 up, and not the default proxy ports.
+async function freePorts() {
+  for (;;) {
+    const servers = [net.createServer(), net.createServer()];
+    await Promise.all(
+      servers.map((s) => new Promise((done) => s.listen(0, done))),
+    );
+    const free = servers.map((s) => String(s.address().port));
+    await Promise.all(servers.map((s) => new Promise((done) => s.close(done))));
+    if (free.every((p) => p >= 1024 && p !== "8080" && p !== "8443")) {
+      return free;
+    }
+  }
+}
+
+// An environment with a temporary HOME. Its host file sets the 2 proxy ports.
+// Podman finds its storage and its config from HOME, so the XDG values keep them.
+function movedEnv(t, http, https) {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), "e2e-home-"));
+  t.after(() => fs.rmSync(home, { recursive: true, force: true }));
+  const dir = path.join(home, ".config", "shoplite");
+  fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(
+    path.join(dir, "demo.env"),
+    `HTTP_PORT=${http}\nHTTPS_PORT=${https}\n`,
+  );
+  const real = os.homedir();
+  const env = {
+    ...process.env,
+    HOME: home,
+    XDG_CONFIG_HOME: process.env.XDG_CONFIG_HOME || path.join(real, ".config"),
+    XDG_DATA_HOME:
+      process.env.XDG_DATA_HOME || path.join(real, ".local", "share"),
+  };
+  // A value in the environment would replace the value in the host file.
+  delete env.HTTP_PORT;
+  delete env.HTTPS_PORT;
+  delete env.SMOKE_BASE_URL;
+  return env;
+}
+
+const deployWith = (env) =>
+  run("sh", ["src/deploy/deploy.sh"], { env, timeout: 600000 });
+
+// Put the project back on the ports of this host, for the tests that follow.
+function redeploy() {
+  const r = deployWith(process.env);
+  assert.equal(r.status, 0, `the deploy on the host ports failed: ${r.stderr}`);
+}
+
+// The IDs of the running containers of the project.
+function containers(...filters) {
+  const r = podman(
+    "ps",
+    "-q",
+    "--filter",
+    "label=com.docker.compose.project=shoplite",
+    ...filters.flatMap((f) => ["--filter", f]),
+  );
+  assert.equal(r.status, 0, r.stderr);
+  return r.stdout.split("\n").filter(Boolean);
+}
+const serviceContainers = (service) =>
+  containers(`label=com.docker.compose.service=${service}`);
+
+// The host ports that the containers publish, as `podman port` reports them.
+function portsOf(ids) {
+  return ids.flatMap((id) => {
+    const r = podman("port", id);
+    assert.equal(r.status, 0, r.stderr);
+    return publishedPorts(r.stdout);
+  });
 }
 
 let deploy;
@@ -86,33 +163,26 @@ test(
 );
 
 test(
-  "TC-75 moved ports: deploy and smoke pass, the other service stays (F-01)",
-  opts,
+  "TC-75 moved ports: deploy and smoke pass on 2 free ports (F-01)",
+  { ...opts, timeout: 1500000 },
   async (t) => {
-    if (ports.http === "80" || ports.https === "443") {
-      return t.skip("The host does not move both proxy ports");
+    const moved = await freePorts();
+    const env = movedEnv(t, ...moved);
+    try {
+      const r = deployWith(env);
+      assert.equal(r.status, 0, r.stderr);
+      assert.equal(containers().length, 3);
+      assert.deepEqual(portsOf(serviceContainers("proxy")), moved.sort());
+      // The smoke command must find the ports in the host file by itself.
+      const smoke = run("node", ["src/deploy/smoke.js"], {
+        env,
+        timeout: 60000,
+      });
+      assert.equal(smoke.status, 0, smoke.stdout);
+      assert.equal(smoke.stdout.match(/^PASS /gm).length, 5);
+    } finally {
+      redeploy();
     }
-    assert.equal(deploy.status, 0, deploy.stderr);
-    // The smoke command must find the ports in the host file by itself.
-    const env = { ...process.env };
-    delete env.HTTP_PORT;
-    delete env.HTTPS_PORT;
-    const smoke = run("node", ["src/deploy/smoke.js"], {
-      env,
-      timeout: 60000,
-    });
-    assert.equal(smoke.status, 0, smoke.stdout);
-    assert.equal(smoke.stdout.match(/^PASS /gm).length, 5);
-    const up = compose("ps", "--services", "--filter", "status=running");
-    assert.deepEqual(up.stdout.trim().split("\n").sort(), [
-      "app",
-      "backup",
-      "proxy",
-    ]);
-    // TC-56 shows that ShopLite does not publish 80 or 443 here.
-    // So an answer on these ports comes from the other service.
-    assert.equal(await connect("127.0.0.1", 80), "accepted");
-    assert.equal(await connect("127.0.0.1", 443), "accepted");
   },
 );
 
@@ -133,7 +203,7 @@ test("TC-49 no high finding in npm audit, Caddy tag is pinned", opts, () => {
 
 test("TC-48 the app image has no secret file and runs as node", opts, () => {
   const image = `shoplite-app:${commit()}`;
-  const find = run("docker", [
+  const find = podman(
     "run",
     "--rm",
     "--entrypoint",
@@ -156,11 +226,13 @@ test("TC-48 the app image has no secret file and runs as node", opts, () => {
     "-not",
     "-path",
     "*/node_modules/*",
-  ]);
+  );
   assert.equal(find.status, 0, find.stderr);
   assert.equal(find.stdout.trim(), "");
-  const info = JSON.parse(run("docker", ["image", "inspect", image]).stdout)[0];
+  const info = JSON.parse(podman("image", "inspect", image).stdout)[0];
   assert.equal(info.Config.User, "node");
+  const uid = podman("run", "--rm", "--entrypoint", "id", image, "-u");
+  assert.match(uid.stdout.trim(), /^[1-9]\d*$/, uid.stderr);
   assert.doesNotMatch(
     info.Config.Env.join("\n"),
     /SECRET|PASSWORD|TOKEN|KEY=/i,
@@ -173,25 +245,72 @@ test(
   async () => {
     // Part 1: the demo host is the client here. Part 2 runs from another host:
     // tests/deploy/remote-ports.js (T-15).
-    const host = process.env.SHOPLITE_HOST || "127.0.0.1";
-    assert.equal(await connect(host, Number(ports.http)), "accepted");
-    assert.equal(await connect(host, Number(ports.https)), "accepted");
-    assert.equal(await connect(host, 3000), "ECONNREFUSED");
-    // Only proxy publishes ports, and only these 2 (TH-17).
-    const ps = compose("ps", "--format", "json").stdout.trim().split("\n");
-    const published = ps
-      .map((line) => JSON.parse(line))
-      .flatMap((row) =>
-        (row.Publishers || [])
-          .filter((p) => p.PublishedPort > 0)
-          .map((p) => `${row.Service}:${p.PublishedPort}`),
-      );
-    assert.deepEqual(
-      [...new Set(published)].sort(),
-      [`proxy:${ports.http}`, `proxy:${ports.https}`].sort(),
-    );
+    const address = process.env.SHOPLITE_HOST || "127.0.0.1";
+    assert.equal(await connect(address, Number(ports.http)), "accepted");
+    assert.equal(await connect(address, Number(ports.https)), "accepted");
+    assert.equal(await connect(address, 3000), "ECONNREFUSED");
+    // Only proxy publishes ports, and only these 2 (TH-17). Read them with
+    // `podman port`, from each container of the project.
+    const proxy = serviceContainers("proxy");
+    assert.equal(proxy.length, 1);
+    assert.deepEqual(portsOf(proxy), [ports.http, ports.https].sort());
+    const others = containers().filter((id) => !proxy.includes(id));
+    assert.equal(others.length, 2);
+    assert.deepEqual(portsOf(others), []);
   },
 );
+
+const unprivilegedStart = () =>
+  Number(
+    fs.readFileSync("/proc/sys/net/ipv4/ip_unprivileged_port_start", "utf8"),
+  );
+
+test(
+  "TC-81 a proxy port below 1024 fails the deploy",
+  { ...opts, timeout: 2400000 },
+  async (t) => {
+    if (unprivilegedStart() <= 443) {
+      return t.skip("The host lets a user publish port 80 or 443");
+    }
+    const [freeHttp, freeHttps] = await freePorts();
+    try {
+      for (const [http, https, low] of [
+        ["80", freeHttps, "80"],
+        [freeHttp, "443", "443"],
+      ]) {
+        const r = deployWith(movedEnv(t, http, https));
+        const output = `${r.stdout}\n${r.stderr}`;
+        assert.notEqual(r.status, 0, `port ${low}`);
+        assert.doesNotMatch(r.stdout, /deployed/);
+        assert.match(
+          output,
+          new RegExp(`cannot expose privileged port ${low}\\b`),
+        );
+      }
+    } finally {
+      redeploy();
+    }
+  },
+);
+
+test("TC-82 each service has a log size limit of 10 MB or less", opts, (t) => {
+  for (const service of ["app", "backup", "proxy"]) {
+    const [id] = serviceContainers(service);
+    assert.ok(id, `${service} does not run`);
+    const r = podman("inspect", "-f", "{{json .HostConfig.LogConfig}}", id);
+    assert.equal(r.status, 0, r.stderr);
+    const log = JSON.parse(r.stdout);
+    const maxFile = log.Config?.["max-file"];
+    t.diagnostic(
+      `${service}: driver ${log.Type}, size ${log.Size}, max-file 3 ${maxFile === "3" ? "applies" : "is not reported"}`,
+    );
+    // Test spec Q2, default A: only the size limit is required.
+    assert.ok(
+      sizeBytes(log.Size) <= 10 * 1024 * 1024,
+      `${service}: ${r.stdout}`,
+    );
+  }
+});
 
 test(
   "TC-62 the smoke command rejects the certificate of example.org",
@@ -320,11 +439,11 @@ async function sampleService(service) {
 function composeExecCat(service, file) {
   return new Promise((resolve) => {
     execFile(
-      "docker",
+      engine,
       [...composeArgs, "exec", "-T", service, "cat", file],
       {
         cwd: ROOT,
-        env: { ...process.env, SHOPLITE_COMMIT: commit() },
+        env: { ...host.env, SHOPLITE_COMMIT: commit() },
         timeout: 15000,
       },
       (error, stdout) => resolve(error ? null : stdout),
@@ -352,14 +471,16 @@ test(
   "TC-57 the app starts again after the process is killed",
   opts,
   async () => {
-    // Not `docker kill`: Docker then does not start the container again.
-    const id = compose("ps", "-q", "app").stdout.trim();
-    const inspect = run("docker", ["inspect", "-f", "{{.State.Pid}}", id]);
+    // Not `podman kill`: Podman treats it as a stop by a person.
+    const [id] = serviceContainers("app");
+    assert.ok(id, "app does not run");
+    const inspect = podman("inspect", "-f", "{{.State.Pid}}", id);
     const pid = Number(inspect.stdout);
     // PID 0 means "not running". `kill -9 0` would stop the test itself.
     assert.ok(pid > 1, `no host PID for app: ${inspect.stdout}`);
-    const kill = run("sudo", ["-n", "kill", "-9", String(pid)]);
-    assert.equal(kill.status, 0, `run "sudo -v" first: ${kill.stderr}`);
+    // The process belongs to the user namespace of rootless Podman. No sudo.
+    const kill = podman("unshare", "kill", "-9", String(pid));
+    assert.equal(kill.status, 0, kill.stderr);
     const end = Date.now() + 60000;
     let status = 0;
     while (Date.now() < end && status !== 200) {
