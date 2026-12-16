@@ -1,7 +1,8 @@
 // TC-57..TC-59 and PBI 62 TC-69: Caddy and the real app process.
-// Needs Linux with Docker: the proxy container uses the host network.
+// Needs Linux with rootless Podman: the proxy container uses the host network.
+// The tests are skipped with a message when Podman is not there.
 // Each test uses its own loopback address, so each has its own rate limit.
-const { test, before, after } = require("node:test");
+const nodeTest = require("node:test");
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const http = require("node:http");
@@ -9,7 +10,7 @@ const https = require("node:https");
 const net = require("node:net");
 const os = require("node:os");
 const path = require("node:path");
-const { execFileSync, spawn } = require("node:child_process");
+const { execFileSync, spawn, spawnSync } = require("node:child_process");
 const { once } = require("node:events");
 const { setTimeout: sleep } = require("node:timers/promises");
 const { openDatabase } = require("../../src/db/open");
@@ -23,6 +24,14 @@ const MOVED = `${NAME}-moved`;
 const LIMIT = 5;
 const ROOT_CERT = "/data/caddy/pki/authorities/local/root.crt";
 
+// Only a missing program is a skip. A Podman that is there and fails is a failure.
+const skip =
+  spawnSync("podman", ["--version"]).error?.code === "ENOENT" &&
+  "Podman is not there.";
+const test = (name, fn) => nodeTest.test(name, { skip }, fn);
+const before = (fn, options) => skip || nodeTest.before(fn, options);
+const after = (fn) => skip || nodeTest.after(fn);
+
 let dir;
 let app;
 let appPort;
@@ -30,8 +39,8 @@ let httpPort;
 let httpsPort;
 let ca;
 
-const docker = (...args) =>
-  execFileSync("docker", args, { encoding: "utf8", stdio: "pipe" });
+const podman = (...args) =>
+  execFileSync("podman", args, { encoding: "utf8", stdio: "pipe" });
 
 async function freePort() {
   const server = net.createServer().listen(0);
@@ -93,7 +102,7 @@ function runProxy(name, ports) {
     APP_UPSTREAM: `127.0.0.1:${appPort}`,
     RATE_LIMIT_EVENTS: LIMIT,
   };
-  docker(
+  podman(
     "run",
     "--detach",
     "--name",
@@ -120,7 +129,7 @@ async function waitFor(request) {
 
 before(
   async () => {
-    docker("build", "--tag", IMAGE, path.join(SRC, "proxy"));
+    podman("build", "--tag", IMAGE, path.join(SRC, "proxy"));
     dir = fs.mkdtempSync(path.join(os.tmpdir(), "shoplite-proxy-"));
     appPort = await startApp();
     httpPort = await freePort();
@@ -131,7 +140,7 @@ before(
       PUBLIC_HTTPS_PORT: httpsPort,
     });
     await waitFor(() => {
-      ca = docker("exec", NAME, "cat", ROOT_CERT);
+      ca = podman("exec", NAME, "cat", ROOT_CERT);
       return get("127.0.0.10", "/health");
     });
   },
@@ -140,7 +149,7 @@ before(
 
 after(async () => {
   try {
-    docker("rm", "--force", "--volumes", NAME, MOVED);
+    podman("rm", "--force", "--ignore", "--volumes", NAME, MOVED);
   } finally {
     await stopApp();
     if (dir) fs.rmSync(dir, { recursive: true, force: true });
@@ -181,7 +190,7 @@ test("PBI 62 TC-69 REQ-08: the redirect names the public HTTPS port", async () =
       port,
       path: "/health",
       servername: "localhost",
-      ca: docker("exec", MOVED, "cat", ROOT_CERT),
+      ca: podman("exec", MOVED, "cat", ROOT_CERT),
       headers: { host: `localhost:${port}` },
     }),
   );
