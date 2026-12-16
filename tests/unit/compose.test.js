@@ -3,7 +3,9 @@
 const { test } = require("node:test");
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
+const http = require("node:http");
 const path = require("node:path");
+const { spawn } = require("node:child_process");
 const YAML = require("yaml");
 
 const FILE = path.join(__dirname, "..", "..", "src", "deploy", "compose.yaml");
@@ -50,13 +52,42 @@ test("TC-09 REQ-10: app health check fetches /health with the plan timings", () 
   assert.equal(check.start_period, "10s");
 });
 
-test("TC-09 REQ-10: the health check command exits 0 only on an ok answer", () => {
-  const check = compose().services.app.healthcheck;
-  const script = [].concat(check.test).at(-1);
-  // Exit 1 on a status that is not 2xx and on a network error.
-  assert.match(script, /r\.ok\s*\?\s*0\s*:\s*1/);
-  assert.match(script, /process\.exit\(1\)/);
+// Podman rule 2: a health check argument with a space does not reach node whole.
+test("TC-09 REQ-04 REQ-10: no health check argument contains whitespace", () => {
+  for (const item of [].concat(compose().services.app.healthcheck.test)) {
+    assert.doesNotMatch(item, /\s/, item);
+  }
 });
+
+// Runs the real script. Only the port changes, to the port of a local server.
+for (const [status, code] of [
+  [200, 0],
+  [500, 1],
+]) {
+  test(`TC-09 REQ-04 REQ-10: the health check script exits ${code} on ${status}`, async (t) => {
+    const paths = [];
+    const server = http.createServer((req, res) => {
+      paths.push(req.url);
+      res.writeHead(status, { connection: "close" }).end();
+    });
+    await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+    t.after(() => server.close());
+    const script = compose()
+      .services.app.healthcheck.test.at(-1)
+      .replace(":3000/", `:${server.address().port}/`);
+    const exit = await new Promise((resolve, reject) => {
+      const child = spawn(process.execPath, ["-e", script], {
+        stdio: "ignore",
+        timeout: 10000,
+      });
+      child.on("error", reject);
+      child.on("exit", resolve);
+    });
+    assert.equal(exit, code);
+    // The exit code comes from the answer, not from a script or network error.
+    assert.deepEqual(paths, ["/health"]);
+  });
+}
 
 test("TC-11 REQ-05: images carry the commit tag", () => {
   const { services } = compose();
