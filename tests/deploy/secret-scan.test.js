@@ -1,5 +1,5 @@
-// Unit tests of the secret scan of TC-64, with a fake command runner and no Docker.
-// TC-78, REQ-20, regression tests for F-02 (PBI #62, T-13).
+// Unit tests of the secret scan of TC-64, with a fake command runner and no Podman.
+// TC-78, REQ-20, regression tests for F-02 (PBI #62, T-13, T-20).
 const { test } = require("node:test");
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
@@ -20,20 +20,26 @@ const ok = {
 const finding = { status: 42, stdout: "", stderr: "WRN leaks found: 1" };
 
 // A fake runner. `set` replaces the result of one step: a scan of a target,
-// `logs`, or `create <image>`, `cp <image>`. `files` adds files to an export.
+// `logs`, or `create <image>`, `cp <image>`, `rm <image>`. `files` adds files
+// to an export. `calls` keeps each command line.
 function fakeRunner({ set = {}, files = {} } = {}) {
   const scanned = {};
+  const calls = [];
   const removed = [];
   const exports_ = {};
   const run = (cmd, args, options = {}) => {
-    if (cmd === "docker" && args[0] === "create") {
+    calls.push([cmd, ...args]);
+    if (cmd !== "podman" && cmd !== "gitleaks") {
+      return { error: new Error(`unexpected command: ${cmd}`) };
+    }
+    if (cmd === "podman" && args[0] === "create") {
       return set[`create ${args[1]}`] || { status: 0, stdout: `${args[1]}\n` };
     }
-    if (cmd === "docker" && args[0] === "rm") {
+    if (cmd === "podman" && args[0] === "rm") {
       removed.push(args.at(-1));
-      return { status: 0 };
+      return set[`rm ${args.at(-1)}`] || { status: 0 };
     }
-    if (cmd === "docker" && args[0] === "cp") {
+    if (cmd === "podman" && args[0] === "cp") {
       const [image, from] = args[1].split(":");
       if (set[`cp ${image}`]) return set[`cp ${image}`];
       exports_[args[2]] = from === "/app" ? TARGETS[2] : TARGETS[3];
@@ -44,7 +50,7 @@ function fakeRunner({ set = {}, files = {} } = {}) {
       }
       return { status: 0 };
     }
-    if (cmd === "docker") {
+    if (cmd === "podman") {
       return set.logs || { status: 0, stdout: "app | started\n", stderr: "" };
     }
     if (args[0] === "version") return set.version || { status: 0 };
@@ -57,7 +63,7 @@ function fakeRunner({ set = {}, files = {} } = {}) {
     scanned[target] = { args, options, list };
     return set[target] || ok;
   };
-  return { run, scanned, removed };
+  return { run, scanned, removed, calls };
 }
 
 const scan = (fake) =>
@@ -129,10 +135,12 @@ const noInput = [
   ["app image export fails", "cp app-image", TARGETS[2]],
   ["proxy image create fails", "create proxy-image", TARGETS[3]],
   ["proxy image export fails", "cp proxy-image", TARGETS[3]],
+  ["app container remove fails", "rm app-image", TARGETS[2]],
+  ["proxy container remove fails", "rm proxy-image", TARGETS[3]],
 ];
 for (const [name, step, target] of noInput) {
   test(`TC-78 a scan input that cannot be read fails: ${name}`, () => {
-    const result = { status: 1, stdout: "", stderr: "daemon error" };
+    const result = { status: 1, stdout: "", stderr: "engine error" };
     const failures = scan(fakeRunner({ set: { [step]: result } }));
     assert.equal(failures.length, 1);
     assert.ok(
@@ -141,6 +149,32 @@ for (const [name, step, target] of noInput) {
     );
   });
 }
+
+test("TC-78 each engine call uses podman and no call uses docker", () => {
+  const fake = fakeRunner();
+  scan(fake);
+  assert.ok(!fake.calls.some(([cmd]) => cmd === "docker"));
+  assert.deepEqual(
+    fake.calls
+      .filter(([cmd]) => cmd === "podman")
+      .map((call) => call.slice(0, 2).join(" ")),
+    [
+      "podman compose",
+      ...["create", "cp", "rm", "create", "cp", "rm"].map((c) => `podman ${c}`),
+    ],
+  );
+});
+
+test("TC-78 a finding stays in the report when podman rm also fails", () => {
+  const set = {
+    [TARGETS[2]]: finding,
+    "rm app-image": { status: 1, stderr: "engine error" },
+  };
+  const failures = scan(fakeRunner({ set }));
+  assert.equal(failures.length, 1);
+  assert.match(failures[0], /^\/app of the app image: secret finding/);
+  assert.match(failures[0], /scan cannot run: podman rm: engine error/);
+});
 
 test("TC-78 compose logs with no output fails", () => {
   const logs = { status: 0, stdout: "", stderr: "a Compose warning" };

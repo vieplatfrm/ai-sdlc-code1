@@ -353,7 +353,7 @@ test("TC-64 no secret finding, /data belongs to node", opts, () => {
   const failures = secretScan({
     run: (cmd, args, extra) =>
       run(cmd, args, {
-        env: { ...process.env, SHOPLITE_COMMIT: commit() },
+        env: { ...host.env, SHOPLITE_COMMIT: commit() },
         // The 3 services can keep 90 MB of logs.
         maxBuffer: 256 * 1024 * 1024,
         ...extra,
