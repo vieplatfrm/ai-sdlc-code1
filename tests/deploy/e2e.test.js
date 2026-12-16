@@ -13,6 +13,7 @@ const path = require("node:path");
 const { spawnSync } = require("node:child_process");
 const { get } = require("../../src/deploy/smoke.js");
 const { hostSetup } = require("./host");
+const { secretScan } = require("./secret-scan");
 
 const ROOT = path.join(__dirname, "..", "..");
 const { composeArgs, ports } = hostSetup();
@@ -230,19 +231,24 @@ dns.lookup = (host, o, cb) => {
   },
 );
 
-test("TC-64 no secret finding, /data belongs to node", opts, (t) => {
+test("TC-64 no secret finding, /data belongs to node", opts, () => {
   assert.equal(exec("app", "stat", "-c", "%U", "/data").stdout.trim(), "node");
-  const found = run("gitleaks", ["version"]);
-  if (found.error) {
-    // Open question Q1 of the test spec, default A: gitleaks on the demo host.
-    t.diagnostic("gitleaks is not installed: the secret scan did not run");
-    return;
-  }
-  const history = run("gitleaks", ["git", ".", "--no-banner"]);
-  assert.equal(history.status, 0, history.stdout + history.stderr);
-  const logs = compose("logs", "--no-color").stdout;
-  const scan = run("gitleaks", ["stdin", "--no-banner"], { input: logs });
-  assert.equal(scan.status, 0, scan.stdout + scan.stderr);
+  // A missing gitleaks or a scan that cannot run is a failure (test spec Q1: A).
+  const failures = secretScan({
+    run: (cmd, args, extra) =>
+      run(cmd, args, {
+        env: { ...process.env, SHOPLITE_COMMIT: commit() },
+        // The 3 services can keep 90 MB of logs.
+        maxBuffer: 256 * 1024 * 1024,
+        ...extra,
+      }),
+    composeArgs,
+    images: {
+      app: `shoplite-app:${commit()}`,
+      proxy: `shoplite-proxy:${commit()}`,
+    },
+  });
+  assert.deepEqual(failures, [], failures.join("\n"));
 });
 
 test("TC-65 app and backup cannot reach an outside host", opts, () => {
