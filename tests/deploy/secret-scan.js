@@ -1,4 +1,4 @@
-// The secret scan of TC-64 (PBI #62, T-13, REQ-20).
+// The secret scan of TC-64 (PBI #62, T-13, T-20, REQ-20). It uses rootless Podman.
 // A scan passes only when gitleaks shows that it read data and found nothing.
 const fs = require("node:fs");
 const os = require("node:os");
@@ -44,16 +44,28 @@ function showModules(dir) {
 }
 
 function scanImage(run, target, image, folder) {
-  const created = run("docker", ["create", image]);
+  const created = run("podman", ["create", image]);
   if (created.error || created.status !== 0) {
-    return cannotRun(target, "docker create", created);
+    return cannotRun(target, "podman create", created);
   }
   const id = created.stdout.trim();
+  let failure, removed;
+  try {
+    failure = scanContainer(run, target, id, folder);
+  } finally {
+    removed = run("podman", ["rm", id]);
+  }
+  if (!removed.error && removed.status === 0) return failure;
+  const left = cannotRun(target, "podman rm", removed);
+  return failure ? `${failure}\n${left}` : left;
+}
+
+function scanContainer(run, target, id, folder) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "secret-scan-"));
   try {
-    const copied = run("docker", ["cp", `${id}:${folder}`, dir]);
+    const copied = run("podman", ["cp", `${id}:${folder}`, dir]);
     if (copied.error || copied.status !== 0) {
-      return cannotRun(target, "docker cp", copied);
+      return cannotRun(target, "podman cp", copied);
     }
     const root = path.join(dir, path.basename(folder));
     for (const file of FALSE_POSITIVES) {
@@ -64,16 +76,15 @@ function scanImage(run, target, image, folder) {
   } catch (e) {
     return cannotRun(target, "image export", { error: e });
   } finally {
-    run("docker", ["rm", id]);
     fs.rmSync(dir, { recursive: true, force: true });
   }
 }
 
 function scanLogs(run, composeArgs) {
   const target = "service logs";
-  const logs = run("docker", [...composeArgs, "logs", "--no-color"]);
+  const logs = run("podman", [...composeArgs, "logs", "--no-color"]);
   if (logs.error || logs.status !== 0 || !logs.stdout.trim()) {
-    return cannotRun(target, "docker compose logs", logs);
+    return cannotRun(target, "podman compose logs", logs);
   }
   const input = logs.stdout + (logs.stderr || "");
   return verdict(target, run("gitleaks", ["stdin", ...FLAGS], { input }));
