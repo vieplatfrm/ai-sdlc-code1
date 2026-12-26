@@ -120,4 +120,11 @@ function placeOrder(db, data) {
   return db.transaction(writeOrder).immediate(db, data, wanted);
 }
 
-module.exports = { placeOrder };
+// Deletes each order made at cutoff or before, with its lines (REQ-16).
+// cutoff: epoch seconds. Stock is not added back (BR-03). Gives the count.
+function deleteOlderThan(db, cutoff) {
+  return db.prepare("DELETE FROM orders WHERE created_at <= ?").run(cutoff)
+    .changes;
+}
+
+module.exports = { placeOrder, deleteOlderThan };
