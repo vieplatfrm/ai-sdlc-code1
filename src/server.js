@@ -1,4 +1,5 @@
 const fs = require("node:fs");
+const { startCleanup } = require("./checkout/cleanup");
 const { createApp } = require("./app");
 const { loadConfig, ConfigError } = require("./config");
 const { openDatabase } = require("./db/open");
@@ -29,7 +30,9 @@ function start() {
   }
 
   const port = Number(process.env.PORT) || 3000;
-  const repository = createCatalogRepository(openDatabase(config.dbPath));
+  const db = openDatabase(config.dbPath);
+  const repository = createCatalogRepository(db);
+  startCleanup({ db, intervalMs: config.cleanupIntervalMin * 60 * 1000 });
   // The cart reads through its own read-only connection (ADR-04, TH-09).
   const timeoutMs = config.cartSourceTimeoutMs;
   const cartSource = createProductSource({
