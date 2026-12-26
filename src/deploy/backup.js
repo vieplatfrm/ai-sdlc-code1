@@ -20,7 +20,7 @@ function removeTemp(tmp) {
 }
 
 // Remove order rows and their free pages from the copy (TH-19).
-// P-01 adds the table `orders`. Before that the copy has no such table.
+// PBI #55 adds `orders` and `order_lines`. An old file has no such tables.
 function cleanCopy(file) {
   const db = new Database(file);
   try {
@@ -32,7 +32,11 @@ function cleanCopy(file) {
         "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'orders'",
       )
       .get();
-    if (orders) db.exec("DELETE FROM orders");
+    if (orders) {
+      // Lines first: the copy must not depend on the foreign key setting.
+      db.exec("DELETE FROM order_lines");
+      db.exec("DELETE FROM orders");
+    }
     db.exec("VACUUM");
   } finally {
     db.close();
