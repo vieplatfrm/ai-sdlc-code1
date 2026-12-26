@@ -13,14 +13,20 @@ function tempDir(t) {
   return dir;
 }
 
-// P-01 adds the real orders table. This one has enough text to fill pages.
+// Real orders (PBI #55 schema). The street has enough text to fill pages.
 function addOrders(db, count) {
-  db.exec(
-    "CREATE TABLE IF NOT EXISTS orders (id INTEGER PRIMARY KEY, note TEXT NOT NULL)",
+  const insert = db.prepare(
+    `INSERT INTO orders (reference, checkout_token, created_at, total_minor,
+       currency, full_name, street, city, postal_code, country)
+     VALUES (?, ?, 1000, 1900, 'EUR', 'Ann', ?, 'Paris', '75001', 'France')`,
   );
-  const insert = db.prepare("INSERT INTO orders (note) VALUES (?)");
+  const line = db.prepare(
+    "INSERT INTO order_lines (order_id, product_id, name, unit_minor, quantity) VALUES (?, 1, 'Mug', 950, 2)",
+  );
   for (let i = 0; i < count; i += 1) {
-    insert.run(`${ORDER_MARKER}-${i} ${"x".repeat(2000)}`);
+    const street = `${ORDER_MARKER}-${i} ${"x".repeat(80)}`;
+    const info = insert.run(`ref-${i}`, `token-${i}`, street);
+    line.run(info.lastInsertRowid);
   }
 }
 

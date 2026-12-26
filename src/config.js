@@ -61,6 +61,14 @@ function loadConfig(env = process.env) {
   // PBI #2: the cart limits (REQ-06, REQ-05, REQ-19).
   const cartValue = (name, fallback) =>
     wholeNumber(env, name, fallback, 1, MAX_CART_VALUE);
+  // PBI #55: how often the app deletes old orders (REQ-16).
+  const cleanupIntervalMin = wholeNumber(
+    env,
+    "CLEANUP_INTERVAL_MIN",
+    60,
+    1,
+    1440,
+  );
   const appSocket = socketPath(env);
   return Object.freeze({
     appSocket,
@@ -73,6 +81,7 @@ function loadConfig(env = process.env) {
     cartSourceTimeoutMs: cartValue("CART_SOURCE_TIMEOUT_MS", 3000),
     backupDir,
     backupKeep,
+    cleanupIntervalMin,
   });
 }
 
