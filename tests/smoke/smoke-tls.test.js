@@ -48,7 +48,7 @@ test("TC-27: smoke.js runs alone in a folder with no node_modules", () => {
   fs.rmSync(dir, { recursive: true, force: true });
   assert.equal(result.status, 1);
   assert.doesNotMatch(result.stderr, /Cannot find module/);
-  assert.equal(result.stdout.trim().split("\n").length, 5);
+  assert.equal(result.stdout.trim().split("\n").length, 6);
 });
 
 test("TC-28: only localhost skips the certificate check", () => {

@@ -132,6 +132,14 @@ const checks = [
     },
   },
   {
+    // Read-only: GET /checkout only gives the page. It places no order (T-09).
+    name: "checkout page",
+    async fn({ url, fetch }) {
+      const res = await fetch(url("/checkout"));
+      expect(res.status === 200, `status ${res.status}`);
+    },
+  },
+  {
     name: "redirect",
     async fn({ httpUrl, fetch, hostname, port }) {
       const res = await fetch(httpUrl);
