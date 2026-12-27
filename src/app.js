@@ -3,6 +3,8 @@ const { createCartRouter } = require("./cart/router");
 const { createCartService } = require("./cart/service");
 const { createCartCodec } = require("./cart/payload");
 const { createProductSource } = require("./cart/source");
+const { createCheckoutRouter } = require("./checkout/router");
+const { createCheckoutService } = require("./checkout/service");
 const { loadConfig } = require("./config");
 const { errorHandler } = require("./errors");
 const { createApiRouter } = require("./catalog/api");
@@ -52,6 +54,10 @@ function createApp(deps = {}) {
     // Before the app body parser: the cart has its own body limit.
     const { cartSource, repository } = deps;
     app.use("/cart", cartRouter({ config, logger, repository, cartSource }));
+    // The checkout reads prices and stock with no cache (BR-06).
+    const store = { findMany: (ids) => repository.findStock(ids) };
+    const checkout = createCheckoutService({ store, logger });
+    app.use("/checkout", createCheckoutRouter({ service: checkout }));
   }
 
   // The thin page needs no repository (PBI #62).
