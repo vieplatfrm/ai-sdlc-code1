@@ -63,7 +63,14 @@ function createApp(deps = {}) {
     };
     const checkout = createCheckoutService({ store, logger });
     const maxLines = config.cartMaxLines;
-    app.use("/checkout", createCheckoutRouter({ service: checkout, maxLines }));
+    app.use(
+      "/checkout",
+      createCheckoutRouter({
+        service: checkout,
+        maxLines,
+        ttlDays: config.cartTtlDays,
+      }),
+    );
   }
 
   // The thin page needs no repository (PBI #62).

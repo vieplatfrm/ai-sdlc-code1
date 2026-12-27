@@ -79,13 +79,15 @@ function field(name) {
 
 // The shell has no cart: the cart is in the browser (plan, Design).
 // The form is hidden until the script finds a cart that it can place.
-function checkoutPage() {
+// ttlDays: the script reads it from its own element (the CSP allows no code).
+function checkoutPage(ttlDays) {
   const noScript = html`<noscript>
     <p>Checkout needs JavaScript. Turn on JavaScript to place an order.</p>
   </noscript>`;
   const script = html`<script
     type="module"
     src="/static/checkout-page.mjs"
+    data-ttl-days="${ttlDays}"
   ></script>`;
   return documentPage(
     TITLE,

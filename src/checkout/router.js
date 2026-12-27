@@ -74,7 +74,7 @@ const STATUS = {
 };
 
 // service: the checkout service. Errors go to the app error handler (TH-09).
-function createCheckoutRouter({ service, maxLines = 50 }) {
+function createCheckoutRouter({ service, maxLines = 50, ttlDays = 30 }) {
   const router = express.Router();
   router.use(safeHeaders);
 
@@ -83,7 +83,7 @@ function createCheckoutRouter({ service, maxLines = 50 }) {
   readOnly(
     router,
     "/",
-    (req, res) => res.type("html").send(checkoutPage()),
+    (req, res) => res.type("html").send(checkoutPage(ttlDays)),
     refuse,
   );
 
