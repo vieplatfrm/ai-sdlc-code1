@@ -143,6 +143,8 @@ export function startCheckoutPage(window, { ttlDays }) {
 
   form.addEventListener("submit", (event) => {
     event.preventDefault();
+    // One request at a time, and none after the order is placed (REQ-13).
+    if (send.disabled || form.hidden) return;
     send.disabled = true;
     run(place).finally(() => (send.disabled = false));
   });
