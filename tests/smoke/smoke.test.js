@@ -12,7 +12,14 @@ const SMOKE = path.join(__dirname, "../../src/deploy/smoke.js");
 const smoke = require(SMOKE);
 
 const PAGE = '<h1>ShopLite</h1><a href="/products">Products</a>';
-const NAMES = ["health", "products", "cart page", "redirect", "thin page"];
+const NAMES = [
+  "health",
+  "products",
+  "cart page",
+  "checkout page",
+  "redirect",
+  "thin page",
+];
 
 // A fake shop. `over` replaces a route: path -> [status, body, headers].
 function shop(over = {}) {
@@ -20,6 +27,7 @@ function shop(over = {}) {
     "/health": [200, JSON.stringify({ status: "ok" })],
     "/api/products": [200, JSON.stringify({ products: [{ id: 1 }] })],
     "/cart": [200, "<h1>Cart</h1>"],
+    "/checkout": [200, "<h1>Checkout</h1>"],
     "/foundation": [200, PAGE],
     ...over,
   };
@@ -78,22 +86,22 @@ test("TC-19: all checks pass, in order, exit 0", async () => {
 
 test("TC-20: a new check adds one line", async () => {
   const extra = [...smoke.checks, { name: "extra", fn: async () => {} }];
-  assert.equal(smoke.checks.length, 5);
+  assert.equal(smoke.checks.length, 6);
   assert.deepEqual(
     smoke.checks.map((c) => c.name),
     NAMES,
   );
   const { lines } = await runWith({}, { checks: extra });
-  assert.equal(lines.length, 6);
+  assert.equal(lines.length, 7);
 });
 
 test("TC-21: 0 products fails only products", async () => {
   const { lines, code } = await runWith({
     "/api/products": [200, JSON.stringify({ products: [] })],
   });
-  assert.equal(lines.length, 5);
+  assert.equal(lines.length, 6);
   assert.match(lines[1], /^FAIL products: /);
-  assert.equal(lines.filter((l) => l.startsWith("PASS")).length, 4);
+  assert.equal(lines.filter((l) => l.startsWith("PASS")).length, 5);
   assert.equal(code, 1);
 });
 
@@ -105,6 +113,8 @@ const BAD = [
     { "/health": [200, JSON.stringify({ status: "down" })] },
   ],
   ["cart page", "cart 404", { "/cart": [404, "no"] }],
+  ["checkout page", "checkout 404", { "/checkout": [404, "no"] }],
+  ["checkout page", "checkout 500", { "/checkout": [500, "no"] }],
   [
     "thin page",
     "no ShopLite",
@@ -169,7 +179,7 @@ test("TC-23: a refused connection fails each check and all run", async () => {
     httpUrl: `http://127.0.0.1:${port}/`,
     out: (l) => lines.push(l),
   });
-  assert.equal(lines.length, 5);
+  assert.equal(lines.length, 6);
   for (const l of lines) assert.match(l, /^FAIL [a-z ]+: .+/);
   assert.equal(code, 1);
 });
@@ -189,7 +199,7 @@ test("TC-24: a server that never answers ends at the request limit", async () =>
   hang.closeAllConnections();
   hang.close();
   assert.ok(Date.now() - start < 2000);
-  assert.equal(lines.length, 5);
+  assert.equal(lines.length, 6);
   assert.ok(lines.every((l) => l.startsWith("FAIL")));
   assert.equal(code, 1);
 });
@@ -405,7 +415,7 @@ test("TC-25: the run stops at the total limit", async () => {
   slow.closeAllConnections();
   slow.close();
   assert.ok(Date.now() - start < 1000);
-  assert.equal(lines.length, 5);
+  assert.equal(lines.length, 6);
   assert.ok(lines.some((l) => /time limit/i.test(l)));
   assert.ok(lines.every((l) => l.startsWith("FAIL")));
   assert.equal(code, 1);
