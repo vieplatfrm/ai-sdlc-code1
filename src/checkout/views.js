@@ -1,0 +1,108 @@
+// The checkout HTML (PBI #55, T-06). All values go through the `html` tag (TH-02).
+// public/checkout-page.mjs (T-08) puts the review in the page and sends the form.
+const { html } = require("../catalog/html");
+const { documentPage } = require("../catalog/views");
+const { FIELDS, MAX_LENGTH } = require("./input");
+
+const TITLE = "Checkout";
+const NOTICE =
+  "Enter made-up data only. ShopLite deletes orders after 30 days.";
+
+const LABELS = {
+  fullName: "Full name",
+  street: "Street",
+  city: "City",
+  postalCode: "Postal code",
+  country: "Country",
+};
+
+const AUTOCOMPLETE = {
+  fullName: "name",
+  street: "street-address",
+  city: "address-level2",
+  postalCode: "postal-code",
+  country: "country-name",
+};
+
+function lineRow({ productId, name, unitPrice, quantity, lineTotal, message }) {
+  const label = name ?? `Product ${productId}`;
+  return html`<tr ${message && html`class="flagged"`}>
+    <th scope="row">${label} ${message && html`<p>${message}</p>`}</th>
+    <td>${unitPrice}</td>
+    <td>${quantity}</td>
+    <td>${lineTotal}</td>
+  </tr>`;
+}
+
+function lineTable(lines) {
+  return html`<table class="cart">
+    <thead>
+      <tr>
+        <th scope="col">Product</th>
+        <th scope="col">Price</th>
+        <th scope="col">Quantity</th>
+        <th scope="col">Total</th>
+      </tr>
+    </thead>
+    <tbody>
+      ${lines.map(lineRow)}
+    </tbody>
+  </table>`;
+}
+
+// The review of a view result. data-can-place tells the page script to show
+// the form (REQ-02: an empty cart offers no place action).
+// result: the result of the checkout service view.
+function reviewFragment({ lines, total, message, canPlace }) {
+  return String(
+    html`<div id="review" ${canPlace && html`data-can-place`}>
+      <p role="status">${message}</p>
+      ${lines && lines.length > 0 && lineTable(lines)}
+      ${total !== undefined && lines && html`<p>Total: ${total}</p>`}
+    </div>`,
+  );
+}
+
+function field(name) {
+  return html`<p>
+    <label for="${name}">${LABELS[name]}</label>
+    <input
+      id="${name}"
+      name="${name}"
+      type="text"
+      required
+      maxlength="${MAX_LENGTH}"
+      autocomplete="${AUTOCOMPLETE[name]}"
+    />
+  </p>`;
+}
+
+// The shell has no cart: the cart is in the browser (plan, Design).
+// The form is hidden until the script finds a cart that it can place.
+function checkoutPage() {
+  const noScript = html`<noscript>
+    <p>Checkout needs JavaScript. Turn on JavaScript to place an order.</p>
+  </noscript>`;
+  const script = html`<script
+    type="module"
+    src="/static/checkout-page.mjs"
+  ></script>`;
+  return documentPage(
+    TITLE,
+    html`<main class="checkout">
+        <h1>${TITLE}</h1>
+        <div id="review"><p role="status"></p></div>
+        ${noScript}
+        <p class="notice">${NOTICE}</p>
+        <form id="delivery" method="post" action="/checkout/orders" hidden>
+          <h2>Delivery details</h2>
+          ${FIELDS.map(field)}
+          <button type="submit">Place order</button>
+        </form>
+        <p><a href="/cart">Back to the cart</a></p>
+      </main>
+      ${script}`,
+  );
+}
+
+module.exports = { checkoutPage, reviewFragment, NOTICE };

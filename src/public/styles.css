@@ -136,3 +136,30 @@ header a {
   clip-path: inset(50%);
   white-space: nowrap;
 }
+
+/* The checkout page fits a width of 360 px (REQ-17). */
+.checkout form p {
+  margin: 0 0 0.75rem;
+}
+
+.checkout label {
+  display: block;
+  margin-bottom: 0.25rem;
+}
+
+.checkout input[type="text"] {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 2rem;
+  font: inherit;
+}
+
+.checkout button {
+  min-height: 2rem;
+  font: inherit;
+}
+
+.notice {
+  padding: 0.5rem;
+  background: #fef3c7;
+}
