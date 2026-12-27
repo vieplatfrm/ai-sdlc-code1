@@ -51,11 +51,16 @@ function lineTable(lines) {
 }
 
 // The review of a view result. data-can-place tells the page script to show
-// the form (REQ-02: an empty cart offers no place action).
+// the form (REQ-02: an empty cart offers no place action). data-total-minor
+// is the total that the page script sends back as seenTotal (REQ-12).
 // result: the result of the checkout service view.
-function reviewFragment({ lines, total, message, canPlace }) {
+function reviewFragment({ lines, total, totalMinor, message, canPlace }) {
   return String(
-    html`<div id="review" ${canPlace && html`data-can-place`}>
+    html`<div
+      id="review"
+      ${canPlace && html`data-can-place`}
+      ${totalMinor !== undefined && html`data-total-minor="${totalMinor}"`}
+    >
       <p role="status">${message}</p>
       ${lines && lines.length > 0 && lineTable(lines)}
       ${total !== undefined && lines && html`<p>Total: ${total}</p>`}
@@ -109,13 +114,16 @@ function checkoutPage(ttlDays) {
 
 // The answer of a placement that did not make an order (409 and 503).
 // result: the result of the checkout service place.
-function refusalFragment({ message, lines, total }) {
+function refusalFragment({ message, lines, total, totalMinor }) {
   const items = (lines ?? []).map(
     ({ productId, message: text }) =>
       html`<li data-product-id="${productId}">${text}</li>`,
   );
   return String(
-    html`<div id="review">
+    html`<div
+      id="review"
+      ${totalMinor !== undefined && html`data-total-minor="${totalMinor}"`}
+    >
       <p role="alert">${message}</p>
       ${
         items.length > 0 &&
