@@ -70,7 +70,8 @@ function cartMain(result) {
       result,
       [message, emptyMessage],
       html`${lines.length > 0 && lineTable(lines)}
-      ${total !== undefined && html`<p>Total: ${total}</p>`}`,
+      ${total !== undefined && html`<p>Total: ${total}</p>`}
+      ${lines.length > 0 && html`<p><a href="/checkout">Go to checkout</a></p>`}`,
     ),
   );
 }
