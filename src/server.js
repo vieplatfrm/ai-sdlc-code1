@@ -39,7 +39,7 @@ function start() {
     findStock: createSqliteLookup(config.dbPath, { timeoutMs }),
     timeoutMs,
   });
-  const app = createApp({ config, repository, cartSource });
+  const app = createApp({ config, repository, db, cartSource });
   const { appSocket } = config;
   const server = app.listen(appSocket || port, () => {
     if (appSocket) {

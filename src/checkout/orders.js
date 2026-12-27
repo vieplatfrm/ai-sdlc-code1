@@ -109,7 +109,7 @@ function writeOrder(db, data, wanted) {
     const product = products.get(id);
     addLine.run(orderId, id, product.name, product.price_minor, quantity);
   }
-  return { status: "placed", reference, totalMinor, currency };
+  return { status: "placed", orderId, reference, totalMinor, currency };
 }
 
 // data: { lines: [{ productId, quantity }], delivery, token, seenTotal?, now? }

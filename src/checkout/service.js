@@ -97,6 +97,13 @@ function createCheckoutService({ store, logger = console }) {
       const money = (minor) => formatPrice(minor, result.currency);
       switch (result.status) {
         case "placed":
+          // The log holds the internal ID and the event only (TH-06, TH-10).
+          if (!result.repeated) {
+            logger.info?.("Order placed", {
+              orderId: Number(result.orderId),
+              at: new Date().toISOString(),
+            });
+          }
           return {
             status: "placed",
             repeated: result.repeated === true,

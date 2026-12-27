@@ -105,4 +105,42 @@ function checkoutPage() {
   );
 }
 
-module.exports = { checkoutPage, reviewFragment, NOTICE };
+// The answer of a placement that did not make an order (409 and 503).
+// result: the result of the checkout service place.
+function refusalFragment({ message, lines, total }) {
+  const items = (lines ?? []).map(
+    ({ productId, message: text }) =>
+      html`<li data-product-id="${productId}">${text}</li>`,
+  );
+  return String(
+    html`<div id="review">
+      <p role="alert">${message}</p>
+      ${
+        items.length > 0 &&
+        html`<ul>
+          ${items}
+        </ul>`
+      }
+      ${total !== undefined && html`<p>Total: ${total}</p>`}
+    </div>`,
+  );
+}
+
+// The confirmation after an order. The page script clears the cart (REQ-14).
+function confirmationFragment({ reference, total }) {
+  return String(
+    html`<section id="confirmation" data-reference="${reference}">
+      <h2>Order placed</h2>
+      <p>Your order reference is <strong>${reference}</strong>.</p>
+      <p>Total: ${total}</p>
+    </section>`,
+  );
+}
+
+module.exports = {
+  checkoutPage,
+  confirmationFragment,
+  refusalFragment,
+  reviewFragment,
+  NOTICE,
+};
