@@ -266,6 +266,41 @@ test("PBI 2 TC-71 REQ-01: the limit covers the cart changes (TH-05)", async () =
   assert.equal(other.statusCode, 200);
 });
 
+test("PBI 55 TC-56 REQ-10: the limit covers /checkout (TH-08)", async () => {
+  const body = JSON.stringify({ cart: [] });
+  const call = (from, method, url) =>
+    send(https, {
+      method,
+      port: httpsPort,
+      path: url,
+      localAddress: from,
+      servername: "localhost",
+      ca,
+      body: method === "POST" ? body : undefined,
+      headers: {
+        host: `localhost:${httpsPort}`,
+        ...(method === "POST" && {
+          "content-type": "application/json",
+          "content-length": Buffer.byteLength(body),
+        }),
+      },
+    });
+  const routes = [
+    ["GET", "/checkout"],
+    ["POST", "/checkout/view"],
+    ["POST", "/checkout/orders"],
+  ];
+  for (let i = 0; i < LIMIT; i += 1) {
+    const [method, url] = routes[i % routes.length];
+    assert.notEqual((await call("127.0.0.8", method, url)).statusCode, 429);
+  }
+  for (const [method, url] of routes) {
+    assert.equal((await call("127.0.0.8", method, url)).statusCode, 429, url);
+  }
+  // Another client address has its own limit.
+  assert.equal((await call("127.0.0.9", "GET", "/checkout")).statusCode, 200);
+});
+
 // This test stops the app. Keep it last.
 test("TC-57 REQ-17: Cache-Control passes and the proxy keeps no copy", async () => {
   const first = await get("127.0.0.5");
