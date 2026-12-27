@@ -53,11 +53,14 @@ When("the shopper places the order with an empty city", async function () {
   await this.page.getByRole("button", { name: "Place order" }).click();
 });
 
-When("the shopper places the order twice", async function () {
+When("the shopper places the order twice", SLOW, async function () {
   await fill(this.page, DELIVERY);
-  const button = this.page.getByRole("button", { name: "Place order" });
-  await button.dispatchEvent("click");
-  await button.dispatchEvent("click");
+  // Both clicks run in one task, before the first answer comes back.
+  await this.page.evaluate(() => {
+    const button = globalThis.document.querySelector("#delivery button");
+    button.click();
+    button.click();
+  });
   await this.page.locator("#confirmation").waitFor();
 });
 
