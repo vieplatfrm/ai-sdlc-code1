@@ -21,6 +21,8 @@ export function startCheckoutPage(window, { ttlDays }) {
   const form = document.querySelector("#delivery");
   const send = form.querySelector('button[type="submit"]');
   let queue = Promise.resolve();
+  // The total of the last review or price refusal, in minor units (REQ-12).
+  let seenTotal;
 
   // The store holds [id, quantity] pairs. The checkout routes take objects.
   const storedCart = () =>
@@ -43,6 +45,10 @@ export function startCheckoutPage(window, { ttlDays }) {
     const found = page.querySelector(selector);
     if (!found) return undefined;
     const fresh = document.adoptNode(found);
+    const minor = fresh.getAttribute("data-total-minor");
+    if (minor !== null && Number.isSafeInteger(Number(minor))) {
+      seenTotal = Number(minor);
+    }
     document.querySelector("#review, #confirmation").replaceWith(fresh);
     return fresh;
   }
@@ -111,6 +117,7 @@ export function startCheckoutPage(window, { ttlDays }) {
       cart: storedCart(),
       delivery,
       token,
+      seenTotal,
     });
     if (code === BAD_REQUEST) {
       const { errors } = JSON.parse(text);

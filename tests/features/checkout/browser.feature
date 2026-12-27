@@ -45,3 +45,14 @@ Feature: Checkout and place order: the page in a browser
     When the shopper fills the delivery form and places the order
     Then the page shows the order confirmation with total "19.00 EUR"
     And the page has no horizontal scroll
+
+  @REQ-12
+  Scenario: A price change after the review gives a price message
+    Given the browser shows the checkout page with the stored cart
+    And the price of "Mug" is now 10.00 EUR
+    When the shopper fills the delivery form and places the order
+    Then the checkout shows the message "Prices changed. Review your cart"
+    And the checkout shows the new total "20.00 EUR"
+    And the shop has 0 order
+    And the stored cart has 2 "Mug" in the browser
+    And the delivery form keeps the values

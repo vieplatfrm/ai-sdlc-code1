@@ -127,3 +127,8 @@ Then("the stock of {string} in the shop is {int}", function (name, stock) {
     .get(this.productIds.get(name));
   assert.equal(row, stock);
 });
+
+Then("the checkout shows the new total {string}", async function (total) {
+  const box = this.page.locator("#review");
+  await box.getByText(`Total: ${total}`).waitFor();
+});
