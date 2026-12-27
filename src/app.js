@@ -3,6 +3,7 @@ const { createCartRouter } = require("./cart/router");
 const { createCartService } = require("./cart/service");
 const { createCartCodec } = require("./cart/payload");
 const { createProductSource } = require("./cart/source");
+const { placeOrder } = require("./checkout/orders");
 const { createCheckoutRouter } = require("./checkout/router");
 const { createCheckoutService } = require("./checkout/service");
 const { loadConfig } = require("./config");
@@ -31,7 +32,7 @@ function cartRouter({ config, logger, repository, cartSource }) {
   return createCartRouter({ service, ttlDays: config.cartTtlDays });
 }
 
-// deps: { config, logger, repository, now, cartSource }. Tests inject values.
+// deps: { config, logger, repository, db, now, cartSource }. Tests inject values.
 // Without a repository, the app has no catalog or cart routes.
 // now: the cache clock.
 function createApp(deps = {}) {
@@ -55,9 +56,14 @@ function createApp(deps = {}) {
     const { cartSource, repository } = deps;
     app.use("/cart", cartRouter({ config, logger, repository, cartSource }));
     // The checkout reads prices and stock with no cache (BR-06).
-    const store = { findMany: (ids) => repository.findStock(ids) };
+    // placeOrder needs the database. Without it, a placement fails with 503.
+    const store = {
+      findMany: (ids) => repository.findStock(ids),
+      placeOrder: (data) => placeOrder(deps.db, data),
+    };
     const checkout = createCheckoutService({ store, logger });
-    app.use("/checkout", createCheckoutRouter({ service: checkout }));
+    const maxLines = config.cartMaxLines;
+    app.use("/checkout", createCheckoutRouter({ service: checkout, maxLines }));
   }
 
   // The thin page needs no repository (PBI #62).
