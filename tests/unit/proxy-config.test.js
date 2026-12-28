@@ -54,3 +54,14 @@ test("REQ-17: the proxy has no cache and keeps Cache-Control", () => {
   const file = read("Caddyfile");
   assert.doesNotMatch(file, /\bcache\b|Cache-Control/i);
 });
+
+test("PBI 57 TC-47 REQ-07: the proxy has no access log of the order path (TH-07)", () => {
+  // Caddy writes no access log unless a `log` directive is there.
+  assert.doesNotMatch(read("Caddyfile"), /^\s*log\b/m);
+});
+
+test("PBI 57 TC-43 REQ-07: the rate limit has no path matcher, so it covers /orders (TH-09)", () => {
+  const file = read("Caddyfile");
+  assert.match(file, /route \{\s+rate_limit \{/);
+  assert.doesNotMatch(file, /^\s*@\w+|\bpath\b/m);
+});
