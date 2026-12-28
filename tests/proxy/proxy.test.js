@@ -301,6 +301,19 @@ test("PBI 55 TC-56 REQ-10: the limit covers /checkout (TH-08)", async () => {
   assert.equal((await call("127.0.0.9", "GET", "/checkout")).statusCode, 200);
 });
 
+test("PBI 57 TC-43 REQ-07: the limit covers /orders (TH-03, TH-09)", async () => {
+  const reference = "AbCdEfGhIjKlMnOpQrStUv";
+  const url = `/orders/${reference}`;
+  for (let i = 0; i < LIMIT; i += 1) {
+    const res = await get("127.0.0.11", i % 2 ? url : "/orders/abc");
+    assert.equal(res.statusCode, 404);
+    assert.equal(res.headers["cache-control"], "no-store");
+  }
+  assert.equal((await get("127.0.0.11", url)).statusCode, 429);
+  // Another client address has its own limit.
+  assert.equal((await get("127.0.0.12", url)).statusCode, 404);
+});
+
 // This test stops the app. Keep it last.
 test("TC-57 REQ-17: Cache-Control passes and the proxy keeps no copy", async () => {
   const first = await get("127.0.0.5");
