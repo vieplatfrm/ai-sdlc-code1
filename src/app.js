@@ -12,6 +12,8 @@ const { createApiRouter } = require("./catalog/api");
 const { createCache, createCachedRepository } = require("./catalog/cache");
 const { createCatalogService } = require("./catalog/service");
 const { createWebRouter } = require("./catalog/web");
+const { createOrdersRouter } = require("./orders/router");
+const { viewOrder } = require("./orders/service");
 const { createFoundationRouter } = require("./foundation/page");
 const { staticFiles } = require("./static");
 
@@ -71,6 +73,15 @@ function createApp(deps = {}) {
         ttlDays: config.cartTtlDays,
       }),
     );
+  }
+
+  // The order page reads the database only. It never writes (PBI #57).
+  if (deps.db) {
+    const service = {
+      viewOrder: (input) =>
+        viewOrder({ db: deps.db, log: (text) => logger.error(text) }, input),
+    };
+    app.use("/orders", createOrdersRouter({ service }));
   }
 
   // The thin page needs no repository (PBI #62).
