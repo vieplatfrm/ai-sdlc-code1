@@ -3,6 +3,7 @@
 // Run: node src/deploy/smoke.js. Env SMOKE_BASE_URL replaces the HTTPS address.
 // HTTP_PORT and HTTPS_PORT: the proxy ports (default 8080 and 8443).
 "use strict";
+const crypto = require("node:crypto");
 const fs = require("node:fs");
 const http = require("node:http");
 const https = require("node:https");
@@ -160,6 +161,25 @@ const checks = [
       expect(links.length === 1, `${links.length} links to /products`);
       const word = res.body.replace(/<[^>]*>/g, " ").match(SHOP_WORDS);
       expect(!word, `shop text "${word && word[0]}"`);
+    },
+  },
+  {
+    // Read-only and needs no order: a random valid reference has no order,
+    // so the page must give the fixed 404 with the privacy headers (PBI #57).
+    name: "order page",
+    async fn({ url, fetch }) {
+      const reference = crypto.randomBytes(16).toString("base64url");
+      const res = await fetch(url(`/orders/${reference}`));
+      expect(res.status === 404, `status ${res.status}`);
+      expect(res.body.includes("Order not found"), 'no text "Order not found"');
+      const want = {
+        "cache-control": "no-store",
+        "x-robots-tag": "noindex",
+        "referrer-policy": "no-referrer",
+      };
+      for (const [name, value] of Object.entries(want)) {
+        expect(res.headers[name] === value, `header ${name} is not ${value}`);
+      }
     },
   },
 ];

@@ -179,7 +179,7 @@ test(
         timeout: 60000,
       });
       assert.equal(smoke.status, 0, smoke.stdout);
-      assert.equal(smoke.stdout.match(/^PASS /gm).length, 6);
+      assert.equal(smoke.stdout.match(/^PASS /gm).length, 7);
     } finally {
       redeploy();
     }
