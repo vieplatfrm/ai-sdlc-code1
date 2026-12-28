@@ -19,7 +19,15 @@ const NAMES = [
   "checkout page",
   "redirect",
   "thin page",
+  "order page",
 ];
+
+const PRIVACY = {
+  "cache-control": "no-store",
+  "x-robots-tag": "noindex",
+  "referrer-policy": "no-referrer",
+};
+const ORDER_404 = [404, "<h1>Order not found</h1>", PRIVACY];
 
 // A fake shop. `over` replaces a route: path -> [status, body, headers].
 function shop(over = {}) {
@@ -29,10 +37,13 @@ function shop(over = {}) {
     "/cart": [200, "<h1>Cart</h1>"],
     "/checkout": [200, "<h1>Checkout</h1>"],
     "/foundation": [200, PAGE],
+    order: ORDER_404,
     ...over,
   };
   return http.createServer((req, res) => {
-    const [status, body, headers] = routes[req.url] || [404, "no"];
+    const [status, body, headers] =
+      routes[req.url] ||
+      (req.url.startsWith("/orders/") ? routes.order : [404, "no"]);
     res.writeHead(status, headers);
     res.end(body);
   });
@@ -86,22 +97,22 @@ test("TC-19: all checks pass, in order, exit 0", async () => {
 
 test("TC-20: a new check adds one line", async () => {
   const extra = [...smoke.checks, { name: "extra", fn: async () => {} }];
-  assert.equal(smoke.checks.length, 6);
+  assert.equal(smoke.checks.length, 7);
   assert.deepEqual(
     smoke.checks.map((c) => c.name),
     NAMES,
   );
   const { lines } = await runWith({}, { checks: extra });
-  assert.equal(lines.length, 7);
+  assert.equal(lines.length, 8);
 });
 
 test("TC-21: 0 products fails only products", async () => {
   const { lines, code } = await runWith({
     "/api/products": [200, JSON.stringify({ products: [] })],
   });
-  assert.equal(lines.length, 6);
+  assert.equal(lines.length, 7);
   assert.match(lines[1], /^FAIL products: /);
-  assert.equal(lines.filter((l) => l.startsWith("PASS")).length, 5);
+  assert.equal(lines.filter((l) => l.startsWith("PASS")).length, 6);
   assert.equal(code, 1);
 });
 
@@ -179,7 +190,7 @@ test("TC-23: a refused connection fails each check and all run", async () => {
     httpUrl: `http://127.0.0.1:${port}/`,
     out: (l) => lines.push(l),
   });
-  assert.equal(lines.length, 6);
+  assert.equal(lines.length, 7);
   for (const l of lines) assert.match(l, /^FAIL [a-z ]+: .+/);
   assert.equal(code, 1);
 });
@@ -199,7 +210,7 @@ test("TC-24: a server that never answers ends at the request limit", async () =>
   hang.closeAllConnections();
   hang.close();
   assert.ok(Date.now() - start < 2000);
-  assert.equal(lines.length, 6);
+  assert.equal(lines.length, 7);
   assert.ok(lines.every((l) => l.startsWith("FAIL")));
   assert.equal(code, 1);
 });
@@ -415,7 +426,7 @@ test("TC-25: the run stops at the total limit", async () => {
   slow.closeAllConnections();
   slow.close();
   assert.ok(Date.now() - start < 1000);
-  assert.equal(lines.length, 6);
+  assert.equal(lines.length, 7);
   assert.ok(lines.some((l) => /time limit/i.test(l)));
   assert.ok(lines.every((l) => l.startsWith("FAIL")));
   assert.equal(code, 1);
@@ -450,3 +461,58 @@ test("TC-19: the products check passes against the real createApp", async () => 
     lines.join("\n"),
   );
 });
+
+// TC-39 (REQ-01, REQ-06): the order check asks for a random valid reference.
+test("TC-39: the order page check passes and sends a valid reference", async () => {
+  const seen = [];
+  const app = http.createServer((req, res) => {
+    if (req.url.startsWith("/orders/")) seen.push(req.url);
+    res.writeHead(404, PRIVACY);
+    res.end(ORDER_404[1]);
+  });
+  const port = await listen(app);
+  const check = smoke.checks.find((c) => c.name === "order page");
+  const base = `http://127.0.0.1:${port}`;
+  try {
+    for (let i = 0; i < 2; i += 1) {
+      await check.fn({
+        url: (p) => new URL(p, base).href,
+        fetch: (u) => smoke.get(u),
+      });
+    }
+  } finally {
+    app.closeAllConnections();
+    app.close();
+  }
+  assert.equal(seen.length, 2);
+  for (const url of seen) assert.match(url, /^\/orders\/[A-Za-z0-9_-]{22}$/);
+  assert.notEqual(seen[0], seen[1]);
+});
+
+const BAD_ORDER = [
+  ["status 200", [200, "<h1>Order not found</h1>", PRIVACY]],
+  ["status 500", [500, "Order not found", PRIVACY]],
+  ["other body", [404, "<h1>Nope</h1>", PRIVACY]],
+  [
+    "no cache header",
+    [404, "Order not found", { ...PRIVACY, "cache-control": "" }],
+  ],
+  [
+    "no robots header",
+    [404, "Order not found", { ...PRIVACY, "x-robots-tag": "all" }],
+  ],
+  [
+    "no referrer header",
+    [404, "Order not found", { ...PRIVACY, "referrer-policy": "origin" }],
+  ],
+];
+
+for (const [label, answer] of BAD_ORDER) {
+  test(`TC-39: order page ${label} fails only order page`, async () => {
+    const { lines, code } = await runWith({ order: answer });
+    const failed = lines.filter((l) => l.startsWith("FAIL"));
+    assert.equal(failed.length, 1);
+    assert.match(failed[0], /^FAIL order page: /);
+    assert.equal(code, 1);
+  });
+}
