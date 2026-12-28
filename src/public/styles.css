@@ -168,3 +168,13 @@ header a {
   margin: 0.25rem 0 0;
   color: #9b1c1c;
 }
+
+/* The order page fits a width of 360 px (PBI #57, REQ-10). Long names wrap. */
+.order .order-lines {
+  table-layout: fixed;
+}
+
+.order .order-lines th,
+.order .order-lines td {
+  overflow-wrap: anywhere;
+}
