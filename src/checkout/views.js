@@ -143,6 +143,7 @@ function confirmationFragment({ reference, total }) {
       <h2>Order placed</h2>
       <p>Your order reference is <strong>${reference}</strong>.</p>
       <p>Total: ${total}</p>
+      <p><a href="/orders/${reference}">View your order</a></p>
     </section>`,
   );
 }

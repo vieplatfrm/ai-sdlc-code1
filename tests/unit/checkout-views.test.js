@@ -3,6 +3,7 @@ const test = require("node:test");
 const assert = require("node:assert/strict");
 const {
   checkoutPage,
+  confirmationFragment,
   reviewFragment,
   NOTICE,
 } = require("../../src/checkout/views");
@@ -103,4 +104,16 @@ test("the page loads the page script as a module with no inline code", () => {
   );
   assert.match(text, /<noscript>/);
   assert.match(text, /role="status"/);
+});
+
+test("TC-03 the confirmation links to the order page", () => {
+  const reference = "AbC_dEf-0123456789xyZ_";
+  const text = confirmationFragment({ reference, total: "19.00 EUR" });
+  assert.equal(text.match(/<a /g).length, 1);
+  assert.match(text, new RegExp(`<a href="/orders/${reference}">`));
+});
+
+test("TC-03 the link is escaped like all values", () => {
+  const text = confirmationFragment({ reference: '"><b>', total: "1 EUR" });
+  assert.doesNotMatch(text, /<b>/);
 });
