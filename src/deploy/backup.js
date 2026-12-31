@@ -27,15 +27,16 @@ function cleanCopy(file) {
     // One self-contained file: no WAL file to copy or to leak data.
     db.pragma("journal_mode = DELETE");
     db.pragma("secure_delete = ON");
-    const orders = db
-      .prepare(
-        "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'orders'",
-      )
-      .get();
-    if (orders) {
-      // Lines first: the copy must not depend on the foreign key setting.
-      db.exec("DELETE FROM order_lines");
-      db.exec("DELETE FROM orders");
+    const hasTable = (name) =>
+      db
+        .prepare(
+          "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?",
+        )
+        .get(name);
+    // Children first: the copy must not depend on the foreign key setting.
+    // PBI #56 adds `payments`. An old file has none of these tables.
+    for (const table of ["payments", "order_lines", "orders"]) {
+      if (hasTable(table)) db.exec(`DELETE FROM ${table}`);
     }
     db.exec("VACUUM");
   } finally {

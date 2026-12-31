@@ -60,3 +60,14 @@ CREATE TABLE IF NOT EXISTS order_lines (
 CREATE INDEX IF NOT EXISTS orders_created_at ON orders (created_at);
 
 CREATE INDEX IF NOT EXISTS order_lines_order ON order_lines (order_id);
+
+-- PBI #56: successful test payments only (REQ-05, REQ-11, REQ-14).
+-- One payment for each order and one for each token. A failed payment has no row.
+-- The cleanup of orders deletes the payment through the cascade.
+CREATE TABLE IF NOT EXISTS payments (
+  id            INTEGER PRIMARY KEY,
+  order_id      INTEGER NOT NULL UNIQUE REFERENCES orders (id) ON DELETE CASCADE,
+  payment_token TEXT    NOT NULL UNIQUE,
+  amount_minor  INTEGER NOT NULL CHECK (amount_minor >= 0),
+  created_at    INTEGER
+);
