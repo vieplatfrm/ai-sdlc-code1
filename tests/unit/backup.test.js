@@ -83,7 +83,7 @@ test("TC-35 REQ-18: a database with no orders table is copied", async (t) => {
   const { dbPath, dir } = setup(t, { products: 3, orders: null });
   // A file from before PBI 55 has no order tables.
   const old = new Database(dbPath);
-  old.exec("DROP TABLE order_lines; DROP TABLE orders");
+  old.exec("DROP TABLE payments; DROP TABLE order_lines; DROP TABLE orders");
   old.close();
 
   const copy = await runBackup({ dbPath, dir, keep: 7, now: NOW });
